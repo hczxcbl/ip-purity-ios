@@ -333,29 +333,58 @@ enum SpeedService {
     /// 本省同运营商优先：内置运营商节点表（Ookla 国内节点已大量下架，剩余节点按省匹配），
     /// 广东电信另有省内专属测速服务器。匹配不到本省时用同运营商最近节点，再不够用镜像兜底。
     static func carrierNodes(carrier: String, region: String) async -> [(String, String)] {
-        let table: [(String, [String], String, String)] = [
+        let table: [(String, [String], String, String, Double, Double)] = [
             ("电信", ["Guangdong", "广东", "Guangzhou", "广州", "Shenzhen", "深圳"],
-             "广东电信 · 广州（省内专属）", "https://gz.10000gd.tech:12348"),
+             "广东电信 · 广州（省内专属）", "https://gz.10000gd.tech:12348", 23.1, 113.3),
             ("电信", ["Jiangsu", "江苏", "Suzhou", "苏州"],
-             "电信 · 苏州", "https://4gsuzhou1.speedtest.jsinfo.net.prod.hosts.ooklaserver.net:8080/speedtest/"),
+             "电信 · 苏州", "https://4gsuzhou1.speedtest.jsinfo.net.prod.hosts.ooklaserver.net:8080/speedtest/", 31.3, 120.6),
             ("电信", ["Jiangsu", "江苏", "Zhenjiang", "镇江"],
-             "电信 · 镇江", "https://5gzhenjiang.speedtest.jsinfo.net.prod.hosts.ooklaserver.net:8080/speedtest/"),
+             "电信 · 镇江", "https://5gzhenjiang.speedtest.jsinfo.net.prod.hosts.ooklaserver.net:8080/speedtest/", 32.2, 119.4),
             ("电信", ["Zhejiang", "浙江", "Ningbo", "宁波"],
-             "电信 · 宁波", "https://cesu-nb.zjtelecom.com.cn.prod.hosts.ooklaserver.net:8080/speedtest/"),
+             "电信 · 宁波", "https://cesu-nb.zjtelecom.com.cn.prod.hosts.ooklaserver.net:8080/speedtest/", 29.9, 121.6),
             ("联通", ["Shanghai", "上海"],
-             "联通 · 上海", "https://mobile.shunicomtest.com.prod.hosts.ooklaserver.net:8080/speedtest/"),
+             "联通 · 上海", "https://mobile.shunicomtest.com.prod.hosts.ooklaserver.net:8080/speedtest/", 31.2, 121.5),
             ("联通", ["Beijing", "北京"],
-             "联通 · 北京", "https://beijing.unicomtest.com:8080/speedtest/"),
+             "联通 · 北京", "https://beijing.unicomtest.com:8080/speedtest/", 39.9, 116.4),
             ("移动", ["Jiangsu", "江苏", "Suzhou", "苏州"],
-             "移动 · 苏州", "https://speedtest.jsqiuying.com:8080/speedtest/")
+             "移动 · 苏州", "https://speedtest.jsqiuying.com:8080/speedtest/", 31.3, 120.6)
         ]
+        let provinceCoords: [(String, Double, Double)] = [
+            ("Guangdong", 23.1, 113.3), ("广东", 23.1, 113.3),
+            ("Jiangsu", 32.0, 118.8), ("江苏", 32.0, 118.8),
+            ("Zhejiang", 30.3, 120.2), ("浙江", 30.3, 120.2),
+            ("Shanghai", 31.2, 121.5), ("上海", 31.2, 121.5),
+            ("Beijing", 39.9, 116.4), ("北京", 39.9, 116.4),
+            ("Fujian", 26.1, 119.3), ("福建", 26.1, 119.3),
+            ("Hunan", 28.2, 112.9), ("湖南", 28.2, 112.9),
+            ("Hubei", 30.6, 114.3), ("湖北", 30.6, 114.3),
+            ("Sichuan", 30.7, 104.1), ("四川", 30.7, 104.1),
+            ("Shandong", 36.7, 117.0), ("山东", 36.7, 117.0),
+            ("Henan", 34.8, 113.7), ("河南", 34.8, 113.7),
+            ("Hebei", 38.0, 114.5), ("河北", 38.0, 114.5),
+            ("Anhui", 31.9, 117.3), ("安徽", 31.9, 117.3),
+            ("Jiangxi", 28.7, 115.9), ("江西", 28.7, 115.9),
+            ("Guangxi", 22.8, 108.3), ("广西", 22.8, 108.3),
+            ("Yunnan", 25.0, 102.7), ("云南", 25.0, 102.7),
+            ("Shaanxi", 34.3, 108.9), ("陕西", 34.3, 108.9),
+            ("Liaoning", 41.8, 123.4), ("辽宁", 41.8, 123.4),
+            ("Tianjin", 39.1, 117.2), ("天津", 39.1, 117.2),
+            ("Chongqing", 29.6, 106.5), ("重庆", 29.6, 106.5)
+        ]
+        let userCoord = provinceCoords.first { region.contains($0.0) }
+        func distance(_ entry: (String, [String], String, String, Double, Double)) -> Double {
+            guard let user = userCoord else { return 0 }
+            let dLat = entry.4 - user.1
+            let dLon = entry.5 - user.2
+            return dLat * dLat + dLon * dLon
+        }
         let sameCarrier = table.filter { $0.0 == carrier }
         let inProvince = sameCarrier.filter { entry in
             entry.1.contains { region.contains($0) }
         }
-        let others = sameCarrier.filter { entry in
-            !entry.1.contains { region.contains($0) }
-        }
+        let others = sameCarrier
+            .filter { entry in !entry.1.contains { region.contains($0) } }
+            .sorted { distance($0) < distance($1) }
         var results = (inProvince + others).map { ($0.2, $0.3) }
         let mirrors: [(String, String)] = [
             ("清华镜像（北京）", domesticDownURL),
