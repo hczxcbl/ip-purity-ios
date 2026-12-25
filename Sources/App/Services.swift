@@ -18,7 +18,7 @@ enum ServiceError: LocalizedError {
 enum Network {
     static let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 30
+        config.timeoutIntervalForRequest = 10
         config.timeoutIntervalForResource = 60
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         return URLSession(configuration: config)
@@ -27,7 +27,7 @@ enum Network {
     static func get(_ urlString: String) async throws -> Data {
         guard let url = URL(string: urlString) else { throw ServiceError.badURL }
         var lastError: Error?
-        for attempt in 0..<3 {
+        for attempt in 0..<2 {
             do {
                 var request = URLRequest(url: url)
                 request.cachePolicy = .reloadIgnoringLocalCacheData
@@ -38,7 +38,7 @@ enum Network {
                 return data
             } catch let error as URLError {
                 lastError = error
-                if attempt < 2 {
+                if attempt < 1 {
                     try? await Task.sleep(nanoseconds: 800_000_000)
                 }
             }
@@ -60,6 +60,26 @@ enum IPService {
            decoded.success {
             return decoded.ip
         }
+        // 国内可直连的备用源（不开节点时也能测）
+        if let data = try? await Network.get("https://myip.ipip.net"),
+           let text = String(data: data, encoding: .utf8) {
+            for token in text.components(separatedBy: CharacterSet(charactersIn: " ：:，,\n")) {
+                let parts = token.split(separator: ".")
+                if parts.count == 4, parts.allSatisfy({ Int($0) != nil }) {
+                    return token
+                }
+            }
+        }
+        if let data = try? await Network.get("https://ip.3322.net"),
+           let text = String(data: data, encoding: .utf8) {
+            let ip = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if ip.split(separator: ".").count == 4 { return ip }
+        }
+        struct IPSB: Decodable { let ip: String }
+        if let data = try? await Network.get("https://api.ip.sb/geoip"),
+           let decoded = try? JSONDecoder().decode(IPSB.self, from: data) {
+            return decoded.ip
+        }
         let data = try await Network.get("https://www.cloudflare.com/cdn-cgi/trace")
         let text = String(data: data, encoding: .utf8) ?? ""
         for line in text.split(separator: "\n") where line.hasPrefix("ip=") {
@@ -76,12 +96,47 @@ enum IPService {
               trimmed.unicodeScalars.allSatisfy({ allowed.contains($0) }) else {
             throw ServiceError.invalidIP
         }
-        let data = try await Network.get("https://ipwho.is/\(trimmed)")
-        let decoded = try JSONDecoder().decode(IPWhoResponse.self, from: data)
-        guard decoded.success else {
-            throw ServiceError.badResponse("查询失败，这个 IP 可能无效")
+        if let data = try? await Network.get("https://ipwho.is/\(trimmed)"),
+           let decoded = try? JSONDecoder().decode(IPWhoResponse.self, from: data),
+           decoded.success {
+            return evaluate(decoded)
         }
-        return evaluate(decoded)
+        // 备用源1：ip.sb
+        struct IPSBGeo: Decodable {
+            let ip: String
+            let country: String?
+            let region: String?
+            let city: String?
+            let isp: String?
+            let organization: String?
+            let asn: Int?
+        }
+        if let data = try? await Network.get("https://api.ip.sb/geoip/\(trimmed)"),
+           let geo = try? JSONDecoder().decode(IPSBGeo.self, from: data) {
+            let synthetic = IPWhoResponse(
+                ip: geo.ip, success: true, country: geo.country, countryCode: nil,
+                region: geo.region, city: geo.city,
+                connection: IPWhoResponse.Connection(
+                    asn: geo.asn, org: geo.organization, isp: geo.isp,
+                    domain: nil, type: nil))
+            return evaluate(synthetic)
+        }
+        // 备用源2：ipinfo
+        struct IPInfo: Decodable {
+            let ip: String
+            let city: String?
+            let region: String?
+            let country: String?
+            let org: String?
+        }
+        let data = try await Network.get("https://ipinfo.io/\(trimmed)/json")
+        let info = try JSONDecoder().decode(IPInfo.self, from: data)
+        let synthetic = IPWhoResponse(
+            ip: info.ip, success: true, country: info.country, countryCode: nil,
+            region: info.region, city: info.city,
+            connection: IPWhoResponse.Connection(
+                asn: nil, org: info.org, isp: info.org, domain: nil, type: nil))
+        return evaluate(synthetic)
     }
 
     /// 透明估算评分：基础 100 分，逐项加减并展示依据。
@@ -93,7 +148,7 @@ enum IPService {
         let haystack = (isp + " " + org + " " + (r.connection?.domain ?? "")).lowercased()
 
         let mobileKeywords = ["mobile", "wireless", "cellular", "docomo", "softbank mobile", "kddi mobile", "rakuten mobile"]
-        let hostingKeywords = ["hosting", "cloud", "datacenter", "data center", "server", "vps", "vpn", "proxy"]
+        let hostingKeywords = ["hosting", "cloud", "datacenter", "data center", "server", "vps", "vpn", "proxy", "amazon", "google", "microsoft", "alibaba", "tencent", "zenlayer", "cloudflare", "oracle", "ovh", "hetzner", "digitalocean", "linode", "vultr", "baidu"]
         let isMobileKeyword = mobileKeywords.contains { haystack.contains($0) }
         let isHostingKeyword = hostingKeywords.contains { haystack.contains($0) }
 
@@ -133,10 +188,20 @@ enum IPService {
             isHosting = "是"
             deduct("连接类型为 \(connType)（机构网络）", 30)
         default:
-            classification = isMobileKeyword ? "移动网络" : "未知"
-            isHosting = "未知"
-            if isMobileKeyword { isMobile = "是" }
-            deduct("连接类型未知（\(connType.isEmpty ? "无数据" : connType)）", 25)
+            if isHostingKeyword {
+                classification = "机房"
+                isHosting = "是"
+                deduct("运营商为云/机房厂商", 60)
+            } else if isMobileKeyword {
+                classification = "移动网络"
+                isHosting = "未知"
+                isMobile = "是"
+                deduct("运营商带移动网络特征", 5)
+            } else {
+                classification = "未知"
+                isHosting = "未知"
+                deduct("连接类型未知（\(connType.isEmpty ? "无数据" : connType)）", 25)
+            }
         }
 
         if isHostingKeyword && connType != "hosting" {
