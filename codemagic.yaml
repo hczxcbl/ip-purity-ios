@@ -1,0 +1,49 @@
+workflows:
+  ios-unsigned-ipa:
+    name: iOS unsigned IPA
+    max_build_duration: 30
+    instance_type: mac_mini_m2
+    environment:
+      xcode: latest
+    scripts:
+      - name: Install XcodeGen
+        script: brew install xcodegen
+      - name: Generate Xcode project
+        script: xcodegen generate
+      - name: Generate placeholder app icon
+        script: |
+          python3 - <<'PY'
+          import struct, zlib, os
+          path = "Sources/App/Assets.xcassets/AppIcon.appiconset/icon-1024.png"
+          if not os.path.exists(path):
+              w = h = 1024
+              raw = b"".join(b"\x00" + bytes([20, 120, 220, 255]) * w for _ in range(h))
+              def chunk(tag, data):
+                  c = struct.pack(">I", len(data)) + tag + data
+                  return c + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
+              png = b"\x89PNG\r\n\x1a\n"
+              png += chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+              png += chunk(b"IDAT", zlib.compress(raw))
+              png += chunk(b"IEND", b"")
+              open(path, "wb").write(png)
+          PY
+      - name: Build unsigned app
+        script: |
+          xcodebuild \
+            -project IPPurity.xcodeproj \
+            -scheme IPPurity \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+      - name: Package unsigned IPA
+        script: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/IPPurity.app Payload/
+          zip -r IPPurity-unsigned.ipa Payload
+          ls -lh IPPurity-unsigned.ipa
+    artifacts:
+      - IPPurity-unsigned.ipa
