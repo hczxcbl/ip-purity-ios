@@ -550,6 +550,9 @@ struct SpeedWebView: UIViewRepresentable {
         var parent: SpeedWebView
         var startedAt = Date()
         var finished = false
+        var lastDown: String?
+        var lastPing: String?
+        var lastJitter: String?
         init(_ parent: SpeedWebView) { self.parent = parent }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -661,9 +664,22 @@ struct SpeedWebView: UIViewRepresentable {
             for i in lines.indices where lines[i] == "Mbps" && i > 0 {
                 if Double(lines[i - 1]) != nil { live = lines[i - 1] }
             }
+            // 测好的参数立刻保留显示，不等全部测完
+            if let downFinal = downFinal { lastDown = downFinal }
+            if let ping = capture("时延\\s*/\\s*ms\\s*([0-9]+)") { lastPing = ping }
+            if let jitter = capture("抖动\\s*/\\s*ms\\s*([0-9]+(\\.[0-9]+)?)") { lastJitter = jitter }
+            var liveParts: [String] = []
+            if let lastDown = lastDown { liveParts.append("下载 \(lastDown) Mbps") }
             let stage = downFinal == nil ? "下载" : "上传"
             if let live = live, let value = Double(live), value > 0 {
-                parent.result = "测速中" + (node.isEmpty ? "" : " · 节点 \(node)") + " · \(stage) \(live) Mbps"
+                if stage == "上传" || lastDown == nil {
+                    liveParts.append("\(stage) \(live) Mbps")
+                }
+            }
+            if let lastPing = lastPing { liveParts.append("时延 \(lastPing) ms") }
+            if let lastJitter = lastJitter { liveParts.append("抖动 \(lastJitter) ms") }
+            if !liveParts.isEmpty {
+                parent.result = "测速中" + (node.isEmpty ? "" : " · 节点 \(node)") + " · " + liveParts.joined(separator: " · ")
             } else if !node.isEmpty {
                 parent.result = "测速中 · 节点 \(node) · 正在连接…"
             }
