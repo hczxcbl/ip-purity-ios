@@ -114,6 +114,7 @@ struct ContentView: View {
     @StateObject private var vm = ViewModel()
     @State private var showWebSpeed = false
     @State private var webSpeedResult = ""
+    @State private var speedPhase = ""
 
     private let bgGradient = LinearGradient(
         colors: [Color(red: 0.03, green: 0.05, blue: 0.13),
@@ -155,7 +156,7 @@ struct ContentView: View {
         }
         .preferredColorScheme(.dark)
         .onChange(of: webSpeedResult) { newValue in
-            if newValue.hasPrefix("测速网结果") || newValue.hasPrefix("测速网测速失败") { showWebSpeed = false }
+            if newValue.hasPrefix("国内直连结果") || newValue.hasPrefix("测速网测速失败") { showWebSpeed = false }
         }
         .task {
             vm.refreshLocalIPs()
@@ -293,36 +294,41 @@ struct ContentView: View {
     }
 
     private func runSequencedSpeed() async {
-        webSpeedResult = "正在检测当前 IP…"
-        if vm.checkResult == nil {
-            await vm.checkCurrent()
-        }
+        vm.speedResult = nil
+        webSpeedResult = ""
+        speedPhase = "正在检测当前 IP…"
+        await vm.checkCurrent()
         let country = vm.checkResult?.country ?? ""
         let isDomestic = country.hasPrefix("China") || country.contains("中国")
         if isDomestic {
+            speedPhase = "第 1 步 / 共 2 步：国内直连测速中…"
             await runWebSpeedAndWait()
+            speedPhase = "第 2 步 / 共 2 步：出口测速中…"
             await vm.runSpeedTest()
         } else {
+            speedPhase = "第 1 步 / 共 2 步：出口测速中…"
             await vm.runSpeedTest()
+            speedPhase = "第 2 步 / 共 2 步：国内直连测速中…"
             await runWebSpeedAndWait()
         }
+        speedPhase = "测速完成"
     }
 
     private func speedCard(_ speed: SpeedResult?) -> some View {
         card {
             sectionTitle("测速结果", "speedometer")
+            if !speedPhase.isEmpty {
+                HStack(spacing: 10) {
+                    if speedPhase != "测速完成" { ProgressView().tint(.cyan) }
+                    Text(speedPhase).font(.subheadline).foregroundColor(.white.opacity(0.8))
+                }
+            }
             if let speed = speed {
                 Text(speed.serverLabel).font(.footnote).foregroundColor(.white.opacity(0.6))
                 ForEach(speed.sourceLines, id: \.self) { line in
                     Text(line).font(.subheadline).foregroundColor(.white.opacity(0.9))
                 }
-            } else if vm.isTesting {
-                HStack(spacing: 10) {
-                    ProgressView().tint(.cyan)
-                    Text(vm.statusText.isEmpty ? "测速中…" : vm.statusText)
-                        .font(.subheadline).foregroundColor(.white.opacity(0.75))
-                }
-            }
+
             if !webSpeedResult.isEmpty {
                 Text(webSpeedResult)
                     .font(.subheadline).foregroundColor(.cyan)
@@ -427,12 +433,6 @@ struct ContentView: View {
             .disabled(vm.isTesting || showWebSpeed)
             .opacity((vm.isTesting || showWebSpeed) ? 0.6 : 1)
 
-            if vm.isChecking || vm.isTesting {
-                HStack(spacing: 10) {
-                    ProgressView().tint(.cyan)
-                    Text(vm.statusText).foregroundColor(.white.opacity(0.65))
-                }
-            }
             if let error = vm.errorText {
                 Text(error).foregroundColor(.red.opacity(0.9)).font(.footnote)
             }
