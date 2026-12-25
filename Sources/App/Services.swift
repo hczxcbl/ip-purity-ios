@@ -387,7 +387,7 @@ enum SpeedService {
             .sorted { distance($0) < distance($1) }
         var results = (inProvince + others).map { ($0.2, $0.3) }
         if carrier != "电信" && (region.contains("Guangdong") || region.contains("广东")) {
-            results.append(("广东电信 · 广州（跨网尝试）", "https://gz.10000gd.tech:12348"))
+            results.insert(("广东电信 · 广州", "https://gz.10000gd.tech:12348"), at: 0)
         }
         let mirrors: [(String, String)] = [
             ("南科大镜像（深圳）", "https://mirrors.sustech.edu.cn/debian-cd/current/amd64/iso-cd/debian-13.8.0-amd64-netinst.iso"),
@@ -401,7 +401,11 @@ enum SpeedService {
 
     /// 广东电信省内测速服务器：/shmfile/<MiB> 并行下载。
     static func measureGDTelecom(_ base: String) async throws -> (Double, Double) {
-        _ = try? await Network.get(base + "/shmfile/1")
+        var base = base
+        if (try? await Network.get(base + "/shmfile/1")) == nil {
+            base = "http://gz.10000gd.tech:12347"
+            _ = try await Network.get(base + "/shmfile/1")
+        }
         let latStart = Date()
         _ = try await Network.get(base + "/shmfile/1")
         let latency = Date().timeIntervalSince(latStart) * 1000
