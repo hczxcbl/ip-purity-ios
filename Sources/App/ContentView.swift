@@ -533,8 +533,18 @@ struct SpeedWebView: UIViewRepresentable {
             if let down = grab(["下载", "下行"], unit: "Mbps") { parts.append(down) }
             if let up = grab(["上传", "上行"], unit: "Mbps") { parts.append(up) }
             if let ping = grab(["延迟", "Ping", "ping"], unit: "ms") { parts.append(ping) }
-            if parts.count >= 2 {
-                parent.result = "测速网结果：" + parts.joined(separator: " · ")
+            var node = ""
+            for carrier in ["移动", "电信", "联通"] {
+                if let range = text.range(of: carrier) {
+                    let around = String(text[max(text.startIndex, text.index(range.lowerBound, offsetBy: -6, limitedBy: text.startIndex) ?? text.startIndex)..<range.upperBound])
+                    node = around.trimmingCharacters(in: .whitespacesAndNewlines)
+                    break
+                }
+            }
+            if parts.count >= 3 {
+                parent.result = "测速网结果" + (node.isEmpty ? "" : "（\(node)）") + "：" + parts.joined(separator: " · ")
+            } else if !parts.isEmpty || !node.isEmpty {
+                parent.result = "测速中" + (node.isEmpty ? "" : " · 节点 \(node)") + (parts.isEmpty ? "" : " · " + parts.joined(separator: " · "))
             }
         }
     }
@@ -567,7 +577,7 @@ struct SpeedWebSheet: View {
             }
         }
         .onChange(of: result) { newValue in
-            if !newValue.isEmpty {
+            if newValue.hasPrefix("测速网结果") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { dismiss() }
             }
         }
