@@ -209,18 +209,41 @@ struct ContentView: View {
 
     private var localCard: some View {
         card {
-            HStack(spacing: 8) {
-                Image(systemName: "iphone").foregroundStyle(accentGradient)
-                Text("手机本地 IP").font(.subheadline).foregroundColor(.white.opacity(0.7))
-                Spacer()
-                Text(vm.localIPs.isEmpty ? "未检测到" : vm.localIPs.joined(separator: " · "))
-                    .font(.system(.footnote, design: .monospaced))
-                    .foregroundColor(.white.opacity(0.92))
-                    .lineLimit(1).minimumScaleFactor(0.7)
+            HStack {
+                sectionTitle("手机本地 IP", "iphone")
                 Button {
                     vm.refreshLocalIPs()
                 } label: {
-                    Image(systemName: "arrow.clockwise").foregroundColor(.cyan)
+                    Image(systemName: "arrow.clockwise")
+                        .foregroundColor(.cyan)
+                        .padding(8)
+                        .background(Color.white.opacity(0.08))
+                        .clipShape(Circle())
+                }
+            }
+            if vm.localIPs.isEmpty {
+                Text("未检测到本地 IP").font(.footnote).foregroundColor(.white.opacity(0.5))
+            } else {
+                VStack(spacing: 8) {
+                    ForEach(vm.localIPs, id: \.self) { line in
+                        let parts = line.components(separatedBy: "：")
+                        HStack(spacing: 10) {
+                            Image(systemName: line.hasPrefix("Wi-Fi") ? "wifi" : "antenna.radiowaves.left.and.right")
+                                .foregroundColor(.cyan)
+                                .frame(width: 22)
+                            Text(parts.first ?? "")
+                                .font(.footnote).foregroundColor(.white.opacity(0.6))
+                                .frame(width: 64, alignment: .leading)
+                            Text(parts.dropFirst().joined(separator: "："))
+                                .font(.system(.subheadline, design: .monospaced))
+                                .foregroundColor(.white)
+                                .lineLimit(1).minimumScaleFactor(0.7)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 10)
+                        .background(Color.white.opacity(0.06))
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
                 }
             }
         }
