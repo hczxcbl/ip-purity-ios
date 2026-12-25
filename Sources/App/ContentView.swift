@@ -310,7 +310,7 @@ struct ContentView: View {
                 metric("延迟", speed.map { String(format: "%.0f", $0.latencyMs) } ?? "-", "ms", "timer", .green, webValue("时延"))
                 metric("抖动", speed.map { String(format: "%.0f", $0.jitterMs) } ?? "-", "ms", "waveform.path", .orange, webValue("抖动"))
             }
-            Text("白色为出口 IP 测速，青色为测速网节点测速")
+            Text("白色为出口 IP 测速，青色为国内直连测速（测速网）")
                 .font(.caption2).foregroundColor(.white.opacity(0.4))
         }
     }
@@ -332,14 +332,14 @@ struct ContentView: View {
             }
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text("出口").font(.caption2).foregroundColor(.white.opacity(0.45))
-                    .frame(width: 30, alignment: .leading)
+                    .frame(width: 44, alignment: .leading)
                 Text(value).font(.system(size: 22, weight: .bold, design: .rounded)).foregroundColor(.white)
                     .lineLimit(1).minimumScaleFactor(0.6)
                 Text(unit).font(.caption).foregroundColor(.white.opacity(0.5))
             }
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text("测速网").font(.caption2).foregroundColor(.cyan.opacity(0.8))
-                    .frame(width: 30, alignment: .leading)
+                Text("国内直连").font(.caption2).foregroundColor(.cyan.opacity(0.8))
+                    .frame(width: 44, alignment: .leading)
                 Text(web ?? "-").font(.system(size: 22, weight: .bold, design: .rounded)).foregroundColor(.cyan)
                     .lineLimit(1).minimumScaleFactor(0.6)
                 Text(unit).font(.caption).foregroundColor(.cyan.opacity(0.6))
