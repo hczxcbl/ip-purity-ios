@@ -386,6 +386,9 @@ enum SpeedService {
             .filter { entry in !entry.1.contains { region.contains($0) } }
             .sorted { distance($0) < distance($1) }
         var results = (inProvince + others).map { ($0.2, $0.3) }
+        if carrier != "电信" && (region.contains("Guangdong") || region.contains("广东")) {
+            results.append(("广东电信 · 广州（跨网尝试）", "https://gz.10000gd.tech:12348"))
+        }
         let mirrors: [(String, String)] = [
             ("南科大镜像（深圳）", "https://mirrors.sustech.edu.cn/debian-cd/current/amd64/iso-cd/debian-13.8.0-amd64-netinst.iso"),
             ("清华镜像（北京）", domesticDownURL),
