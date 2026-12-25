@@ -328,7 +328,7 @@ struct ContentView: View {
                 ForEach(speed.sourceLines, id: \.self) { line in
                     Text(line).font(.subheadline).foregroundColor(.white.opacity(0.9))
                 }
-
+            }
             if !webSpeedResult.isEmpty {
                 Text(webSpeedResult)
                     .font(.subheadline).foregroundColor(.cyan)
