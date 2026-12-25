@@ -248,11 +248,39 @@ enum SpeedService {
     /// 按线路选测速服务器：国内直连用国内镜像测下载/延迟；
     /// 国外出口用 Cloudflare（经节点出口就近接入）。国内暂无公开上传测速源，上传仍走 Cloudflare 并标注。
     static func run(domestic: Bool, country: String, progress: @escaping (String) -> Void) async throws -> SpeedResult {
-        progress(domestic ? "国内线路测延迟…" : "国外出口测延迟…")
-        let (latency, jitter) = try await measureLatency(domestic: domestic)
-
-        progress(domestic ? "国内服务器测下载…" : "出口就近服务器测下载…")
-        let download = domestic ? try await measureDomesticDownload() : try await measureDownload()
+        var sourceLines: [String] = []
+        let latency: Double
+        let jitter: Double
+        let download: Double
+        if domestic {
+            // 国内直连：后台依次跑 3 个国内源，不跳转
+            let sources: [(String, String)] = [
+                ("清华镜像（北京）", domesticDownURL),
+                ("华为云镜像", "https://repo.huaweicloud.com/debian-cd/current/amd64/iso-cd/debian-13.8.0-amd64-netinst.iso"),
+                ("北外镜像（北京）", "https://mirrors.bfsu.edu.cn/debian-cd/current/amd64/iso-cd/debian-13.8.0-amd64-netinst.iso")
+            ]
+            var speeds: [Double] = []
+            var latencies: [Double] = []
+            for (name, url) in sources {
+                progress("测速中：\(name)…")
+                do {
+                    let (lat, mbps) = try await measureSource(url)
+                    speeds.append(mbps)
+                    latencies.append(lat)
+                    sourceLines.append(String(format: "%@：下载 %.1f Mbps · 延迟 %.0f ms", name, mbps, lat))
+                } catch {
+                    sourceLines.append("\(name)：测速失败")
+                }
+            }
+            download = speeds.max() ?? 0
+            latency = latencies.min() ?? 0
+            jitter = latencies.count > 1 ? (latencies.max()! - latencies.min()!) : 0
+        } else {
+            progress("国外出口测延迟…")
+            (latency, jitter) = try await measureLatency(domestic: false)
+            progress("出口就近服务器测下载…")
+            download = try await measureDownload()
+        }
 
         progress("测上传…")
         let upload = try await measureUpload()
@@ -263,8 +291,9 @@ enum SpeedService {
             latencyMs: latency,
             jitterMs: jitter,
             serverLabel: domestic
-                ? "国内直连 · 下载/延迟：清华镜像，上传：Cloudflare"
+                ? "国内直连 · 3 个国内源后台测速，上传：Cloudflare"
                 : "国外出口（\(country)）· Cloudflare 出口就近",
+            sourceLines: sourceLines,
             testedAt: Date()
         )
     }
@@ -281,15 +310,23 @@ enum SpeedService {
         return data
     }
 
-    private static func measureDomesticDownload() async throws -> Double {
+    private static func measureSource(_ url: String) async throws -> (Double, Double) {
+        let latStart = Date()
+        _ = try await getRange(url, start: 0, length: 1)
+        let latency = Date().timeIntervalSince(latStart) * 1000
+        let mbps = try await measureParallelDownload(url)
+        return (latency, mbps)
+    }
+
+    private static func measureParallelDownload(_ url: String) async throws -> Double {
         // 4 条连接并行下载（单连接测不满宽带，专业测速站都是多连接）
         let connections = 4
-        let chunk = 15_000_000
+        let chunk = 10_000_000
         let start = Date()
         let totalBytes = try await withThrowingTaskGroup(of: Int.self) { group in
             for i in 0..<connections {
                 group.addTask {
-                    let data = try await getRange(domesticDownURL, start: i * chunk, length: chunk)
+                    let data = try await getRange(url, start: i * chunk, length: chunk)
                     return data.count
                 }
             }
