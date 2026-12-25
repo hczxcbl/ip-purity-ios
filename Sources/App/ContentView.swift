@@ -107,158 +107,311 @@ final class ViewModel: ObservableObject {
 struct ContentView: View {
     @StateObject private var vm = ViewModel()
 
+    private let bgGradient = LinearGradient(
+        colors: [Color(red: 0.03, green: 0.05, blue: 0.13),
+                 Color(red: 0.05, green: 0.10, blue: 0.24),
+                 Color(red: 0.02, green: 0.03, blue: 0.08)],
+        startPoint: .topLeading, endPoint: .bottomTrailing)
+    private let accentGradient = LinearGradient(
+        colors: [Color(red: 0.20, green: 0.85, blue: 0.95),
+                 Color(red: 0.35, green: 0.45, blue: 1.00)],
+        startPoint: .leading, endPoint: .trailing)
+
     var body: some View {
-        NavigationStack {
-            List {
-                Section("手机本地 IP") {
-                    if vm.localIPs.isEmpty {
-                        Text("未检测到本地 IP").foregroundColor(.secondary)
-                    } else {
-                        ForEach(vm.localIPs, id: \.self) { line in
-                            Text(line)
-                        }
-                    }
-                    Button {
-                        vm.refreshLocalIPs()
-                    } label: {
-                        Label("重新检测本地 IP", systemImage: "iphone")
-                    }
+        ZStack {
+            bgGradient.ignoresSafeArea()
+            Circle().fill(Color.cyan.opacity(0.18)).frame(width: 320, height: 320)
+                .blur(radius: 90).offset(x: 140, y: -320)
+            Circle().fill(Color.purple.opacity(0.16)).frame(width: 280, height: 280)
+                .blur(radius: 90).offset(x: -150, y: 360)
+
+            ScrollView {
+                VStack(spacing: 18) {
+                    header
+                    localCard
+                    if let result = vm.checkResult { resultCard(result) }
+                    if let speed = vm.speedResult { speedCard(speed) }
+                    actionCard
+                    if vm.batchResults.count > 1 { batchCard }
+                    if !vm.history.isEmpty { historyCard }
                 }
+                .padding(20)
+            }
+        }
+        .preferredColorScheme(.dark)
+        .task {
+            vm.refreshLocalIPs()
+            if vm.checkResult == nil {
+                await vm.checkCurrent()
+            }
+        }
+    }
 
-                if let result = vm.checkResult {
-                    Section("检测结果") {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(result.ip).font(.title3).bold()
-                                Text(result.classification)
-                                    .font(.headline)
-                                    .foregroundColor(color(for: result.classification))
-                            }
-                            Spacer()
-                            VStack {
-                                Text("\(result.purity)%")
-                                    .font(.system(size: 36, weight: .bold))
-                                    .foregroundColor(purityColor(result.purity))
-                                Text("纯净度").font(.caption).foregroundColor(.secondary)
-                            }
-                        }
-                        row("位置", result.country)
-                        row("运营商", result.isp)
-                        row("ASN", result.asn)
-                        row("机房", result.isHosting)
-                        row("代理", result.isProxy)
-                        row("移动网络", result.isMobile)
-                        ForEach(result.scoreItems) { item in
-                            HStack {
-                                Text(item.label).font(.footnote).foregroundColor(.secondary)
-                                Spacer()
-                                Text(item.delta == 0 ? "±0" : "\(item.delta)")
-                                    .font(.footnote)
-                                    .foregroundColor(item.delta == 0 ? .secondary : .orange)
-                            }
-                        }
-                        Text("纯净度为按 ipwho.is 公开信号透明估算，非付费风控库权威分。")
-                            .font(.caption2).foregroundColor(.secondary)
-                    }
-                }
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                Image(systemName: "shield.lefthalf.filled")
+                    .font(.system(size: 26, weight: .semibold))
+                    .foregroundStyle(accentGradient)
+                Text("IP 纯净度与测速")
+                    .font(.system(size: 28, weight: .bold, design: .rounded))
+                    .foregroundColor(.white)
+            }
+            Text("国内直连 · 国外出口 · 本地 IP，一键全测")
+                .font(.subheadline).foregroundColor(.white.opacity(0.55))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 8)
+    }
 
-                if let speed = vm.speedResult {
-                    Section("测速结果（Cloudflare）") {
-                        row("下载", String(format: "%.1f Mbps", speed.downloadMbps))
-                        row("上传", String(format: "%.1f Mbps", speed.uploadMbps))
-                        row("延迟", String(format: "%.0f ms", speed.latencyMs))
-                        row("抖动", String(format: "%.0f ms", speed.jitterMs))
-                    }
-                }
+    private func card<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 14) { content() }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(18)
+            .background(Color.white.opacity(0.07))
+            .background(.ultraThinMaterial.opacity(0.35))
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .stroke(Color.white.opacity(0.12), lineWidth: 1))
+            .shadow(color: .black.opacity(0.35), radius: 18, x: 0, y: 10)
+    }
 
-                Section {
-                    Button {
-                        Task { await vm.checkCurrent() }
-                    } label: {
-                        Label("检测当前出口 IP", systemImage: "location")
-                    }
-                    .disabled(vm.isChecking)
+    private func sectionTitle(_ title: String, _ icon: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon).foregroundStyle(accentGradient)
+            Text(title).font(.headline).foregroundColor(.white)
+            Spacer()
+        }
+    }
 
-                    HStack {
-                        TextField("输入任意 IP，多个用空格隔开", text: $vm.inputIP)
-                            .keyboardType(.numbersAndPunctuation)
-                            .autocorrectionDisabled()
-                            .textInputAutocapitalization(.never)
-                        Button("查询") {
-                            Task { await vm.checkInput() }
-                        }
-                        .disabled(vm.isChecking || vm.inputIP.isEmpty)
-                    }
-
-                    Button {
-                        Task { await vm.runSpeedTest() }
-                    } label: {
-                        Label("一键测速（下载/上传/延迟）", systemImage: "speedometer")
-                    }
-                    .disabled(vm.isTesting)
-
-                    if vm.isChecking || vm.isTesting {
-                        HStack {
-                            ProgressView()
-                            Text(vm.statusText).foregroundColor(.secondary)
-                        }
-                    }
-                    if let error = vm.errorText {
-                        Text(error).foregroundColor(.red).font(.footnote)
-                    }
-                }
-
-                if vm.batchResults.count > 1 {
-                    Section("批量检测结果（\(vm.batchResults.count) 个）") {
-                        ForEach(vm.batchResults) { item in
-                            VStack(alignment: .leading, spacing: 2) {
-                                HStack {
-                                    Text(item.ip).font(.subheadline).bold()
-                                    Spacer()
-                                    Text("\(item.classification) · \(item.purity)%")
-                                        .font(.subheadline)
-                                        .foregroundColor(purityColor(item.purity))
-                                }
-                                Text("\(item.country) · \(item.isp) · \(item.asn)")
-                                    .font(.footnote).foregroundColor(.secondary)
-                            }
-                        }
-                    }
-                }
-
-                if !vm.history.isEmpty {
-                    Section("历史记录") {
-                        ForEach(vm.history) { item in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.title).font(.subheadline).bold()
-                                Text(item.detail).font(.footnote).foregroundColor(.secondary)
-                                Text(item.date, style: .time)
-                                    .font(.caption2).foregroundColor(.secondary)
-                            }
-                        }
-                        .onDelete { vm.deleteHistory(at: $0) }
-                        Button("清空历史", role: .destructive) {
-                            vm.clearHistory()
-                        }
-                    }
+    private var localCard: some View {
+        card {
+            HStack {
+                sectionTitle("手机本地 IP", "iphone")
+                Button {
+                    vm.refreshLocalIPs()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .foregroundColor(.cyan)
+                        .padding(8)
+                        .background(Color.white.opacity(0.08))
+                        .clipShape(Circle())
                 }
             }
-            .navigationTitle("IP纯净度与测速")
-            .task {
-                vm.refreshLocalIPs()
-                if vm.checkResult == nil {
-                    await vm.checkCurrent()
+            if vm.localIPs.isEmpty {
+                Text("未检测到本地 IP").foregroundColor(.white.opacity(0.5))
+            } else {
+                ForEach(vm.localIPs, id: \.self) { line in
+                    Text(line)
+                        .font(.system(.body, design: .monospaced))
+                        .foregroundColor(.white.opacity(0.92))
                 }
             }
         }
     }
 
+    private func resultCard(_ result: IPCheckResult) -> some View {
+        card {
+            sectionTitle("检测结果", "checkmark.shield")
+            HStack(alignment: .center, spacing: 18) {
+                ZStack {
+                    Circle().stroke(Color.white.opacity(0.10), lineWidth: 10)
+                    Circle()
+                        .trim(from: 0, to: CGFloat(result.purity) / 100)
+                        .stroke(purityColor(result.purity),
+                                style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                    VStack(spacing: 0) {
+                        Text("\(result.purity)%")
+                            .font(.system(size: 26, weight: .bold, design: .rounded))
+                            .foregroundColor(.white)
+                        Text("纯净度").font(.caption2).foregroundColor(.white.opacity(0.55))
+                    }
+                }
+                .frame(width: 104, height: 104)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(result.ip)
+                        .font(.system(size: 20, weight: .bold, design: .monospaced))
+                        .foregroundColor(.white)
+                    HStack(spacing: 8) {
+                        badge(result.classification, color(for: result.classification))
+                        badge(isDomestic(result) ? "国内直连" : "国外出口", .cyan)
+                    }
+                    Text("\(result.country) · \(result.isp)")
+                        .font(.footnote).foregroundColor(.white.opacity(0.6))
+                }
+                Spacer()
+            }
+            Divider().background(Color.white.opacity(0.12))
+            row("位置", result.country)
+            row("运营商", result.isp)
+            row("ASN", result.asn)
+            row("机房", result.isHosting)
+            row("代理", result.isProxy)
+            row("移动网络", result.isMobile)
+            ForEach(result.scoreItems) { item in
+                HStack {
+                    Text(item.label).font(.footnote).foregroundColor(.white.opacity(0.5))
+                    Spacer()
+                    Text(item.delta == 0 ? "±0" : "\(item.delta)")
+                        .font(.footnote)
+                        .foregroundColor(item.delta == 0 ? .white.opacity(0.5) : .orange)
+                }
+            }
+            Text("纯净度为按公开信号透明估算，非付费风控库权威分。")
+                .font(.caption2).foregroundColor(.white.opacity(0.4))
+        }
+    }
+
+    private func speedCard(_ speed: SpeedResult) -> some View {
+        card {
+            sectionTitle("测速结果", "speedometer")
+            HStack(spacing: 12) {
+                metric("下载", String(format: "%.1f", speed.downloadMbps), "Mbps", "arrow.down.circle.fill", .cyan)
+                metric("上传", String(format: "%.1f", speed.uploadMbps), "Mbps", "arrow.up.circle.fill", .purple)
+            }
+            HStack(spacing: 12) {
+                metric("延迟", String(format: "%.0f", speed.latencyMs), "ms", "timer", .green)
+                metric("抖动", String(format: "%.0f", speed.jitterMs), "ms", "waveform.path", .orange)
+            }
+        }
+    }
+
+    private func metric(_ title: String, _ value: String, _ unit: String, _ icon: String, _ tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: icon).foregroundColor(tint)
+                Text(title).font(.footnote).foregroundColor(.white.opacity(0.6))
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(value).font(.system(size: 26, weight: .bold, design: .rounded)).foregroundColor(.white)
+                Text(unit).font(.caption).foregroundColor(.white.opacity(0.5))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Color.white.opacity(0.06))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private var actionCard: some View {
+        card {
+            Button {
+                Task { await vm.checkCurrent() }
+            } label: {
+                Label("检测当前 IP", systemImage: "location.fill")
+                    .font(.headline).foregroundColor(.white)
+                    .frame(maxWidth: .infinity).padding(.vertical, 14)
+                    .background(accentGradient)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .shadow(color: .cyan.opacity(0.35), radius: 12, x: 0, y: 6)
+            }
+            .disabled(vm.isChecking)
+            .opacity(vm.isChecking ? 0.6 : 1)
+
+            HStack(spacing: 10) {
+                TextField("输入任意 IP，多个用空格隔开", text: $vm.inputIP)
+                    .keyboardType(.numbersAndPunctuation)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 14).padding(.vertical, 12)
+                    .background(Color.white.opacity(0.08))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(Color.white.opacity(0.12), lineWidth: 1))
+                Button("查询") {
+                    Task { await vm.checkInput() }
+                }
+                .font(.headline).foregroundColor(.cyan)
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                .background(Color.cyan.opacity(0.15))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .disabled(vm.isChecking || vm.inputIP.isEmpty)
+            }
+
+            Button {
+                Task { await vm.runSpeedTest() }
+            } label: {
+                Label("一键测速", systemImage: "speedometer")
+                    .font(.headline).foregroundColor(.white)
+                    .frame(maxWidth: .infinity).padding(.vertical, 14)
+                    .background(Color.white.opacity(0.10))
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(Color.white.opacity(0.16), lineWidth: 1))
+            }
+            .disabled(vm.isTesting)
+            .opacity(vm.isTesting ? 0.6 : 1)
+
+            if vm.isChecking || vm.isTesting {
+                HStack(spacing: 10) {
+                    ProgressView().tint(.cyan)
+                    Text(vm.statusText).foregroundColor(.white.opacity(0.65))
+                }
+            }
+            if let error = vm.errorText {
+                Text(error).foregroundColor(.red.opacity(0.9)).font(.footnote)
+            }
+        }
+    }
+
+    private var batchCard: some View {
+        card {
+            sectionTitle("批量检测结果（\(vm.batchResults.count) 个）", "list.bullet.rectangle")
+            ForEach(vm.batchResults) { item in
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.ip).font(.subheadline).bold().foregroundColor(.white)
+                        Text("\(item.country) · \(item.isp)")
+                            .font(.footnote).foregroundColor(.white.opacity(0.55))
+                    }
+                    Spacer()
+                    badge("\(item.classification) · \(item.purity)%", purityColor(item.purity))
+                }
+            }
+        }
+    }
+
+    private var historyCard: some View {
+        card {
+            HStack {
+                sectionTitle("历史记录", "clock.arrow.circlepath")
+                Button("清空") { vm.clearHistory() }
+                    .font(.footnote).foregroundColor(.red.opacity(0.85))
+            }
+            ForEach(vm.history) { item in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.title).font(.subheadline).bold().foregroundColor(.white)
+                    Text(item.detail).font(.footnote).foregroundColor(.white.opacity(0.55))
+                    Text(item.date, style: .time)
+                        .font(.caption2).foregroundColor(.white.opacity(0.4))
+                }
+            }
+        }
+    }
+
+    private func badge(_ text: String, _ tint: Color) -> some View {
+        Text(text)
+            .font(.caption).bold().foregroundColor(tint)
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background(tint.opacity(0.16))
+            .clipShape(Capsule())
+    }
+
     private func row(_ title: String, _ value: String) -> some View {
         HStack {
-            Text(title).foregroundColor(.secondary)
+            Text(title).foregroundColor(.white.opacity(0.55))
             Spacer()
-            Text(value).multilineTextAlignment(.trailing)
+            Text(value).foregroundColor(.white.opacity(0.92))
+                .multilineTextAlignment(.trailing)
         }
+        .font(.subheadline)
+    }
+
+    private func isDomestic(_ result: IPCheckResult) -> Bool {
+        result.country.contains("China") || result.country.contains("CN") || result.country.contains("中国")
     }
 
     private func color(for classification: String) -> Color {
