@@ -133,6 +133,11 @@ struct ContentView: View {
             Circle().fill(Color.purple.opacity(0.16)).frame(width: 280, height: 280)
                 .blur(radius: 90).offset(x: -150, y: 360)
 
+            if showWebSpeed {
+                SpeedWebView(result: $webSpeedResult)
+                    .frame(width: 1, height: 1)
+                    .opacity(0.01)
+            }
             ScrollView {
                 VStack(spacing: 18) {
                     header
@@ -147,8 +152,8 @@ struct ContentView: View {
             }
         }
         .preferredColorScheme(.dark)
-        .sheet(isPresented: $showWebSpeed) {
-            SpeedWebSheet(result: $webSpeedResult)
+        .onChange(of: webSpeedResult) { newValue in
+            if newValue.hasPrefix("测速网结果") { showWebSpeed = false }
         }
         .task {
             vm.refreshLocalIPs()
@@ -371,6 +376,11 @@ struct ContentView: View {
                     .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
                         .stroke(Color.white.opacity(0.16), lineWidth: 1))
             }
+            if showWebSpeed && webSpeedResult.isEmpty {
+                Text("测速中 · 正在连接测速网节点…")
+                    .font(.subheadline).foregroundColor(.cyan)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             if !webSpeedResult.isEmpty {
                 Text(webSpeedResult)
                     .font(.subheadline).foregroundColor(.cyan)
@@ -496,13 +506,21 @@ struct SpeedWebView: UIViewRepresentable {
               var tries = 0;
               var timer = setInterval(function(){
                 tries++;
-                var els = document.querySelectorAll('button, a, div, span');
-                for (var i = 0; i < els.length; i++) {
-                  var t = (els[i].innerText || '').trim();
-                  if (t === '测速' || t === '开始测速' || t === '重新测速') {
-                    els[i].click();
-                    break;
-                  }
+                var els = Array.prototype.slice.call(document.querySelectorAll('button, a, div, span'));
+                var candidates = els.filter(function(el){
+                  var t = (el.innerText || '').trim();
+                  return t === '测速' || t === '开始测速' || t === '重新测速';
+                });
+                candidates.sort(function(a,b){
+                  var ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+                  return (rb.width*rb.height) - (ra.width*ra.height);
+                });
+                if (candidates.length > 0) {
+                  var el = candidates[0];
+                  ['touchstart','touchend','mousedown','mouseup','click'].forEach(function(type){
+                    el.dispatchEvent(new Event(type, {bubbles:true, cancelable:true}));
+                  });
+                  if (el.click) el.click();
                 }
                 var text = document.body ? document.body.innerText : '';
                 window.webkit.messageHandlers.speedResult.postMessage(text);
