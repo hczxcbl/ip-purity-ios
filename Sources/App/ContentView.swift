@@ -71,7 +71,12 @@ final class ViewModel: ObservableObject {
         isTesting = true
         errorText = nil
         do {
-            let result = try await SpeedService.run { [weak self] text in
+            statusText = "先检测当前线路…"
+            let ip = try await IPService.currentIP()
+            let info = try await IPService.lookup(ip)
+            checkResult = info
+            let domestic = info.country.contains("China") || info.country.contains("CN") || info.country.contains("中国")
+            let result = try await SpeedService.run(domestic: domestic, country: info.country) { [weak self] text in
                 Task { @MainActor in self?.statusText = text }
             }
             speedResult = result
@@ -267,6 +272,7 @@ struct ContentView: View {
     private func speedCard(_ speed: SpeedResult) -> some View {
         card {
             sectionTitle("测速结果", "speedometer")
+            Text(speed.serverLabel).font(.footnote).foregroundColor(.white.opacity(0.6))
             HStack(spacing: 12) {
                 metric("下载", String(format: "%.1f", speed.downloadMbps), "Mbps", "arrow.down.circle.fill", .cyan)
                 metric("上传", String(format: "%.1f", speed.uploadMbps), "Mbps", "arrow.up.circle.fill", .purple)
