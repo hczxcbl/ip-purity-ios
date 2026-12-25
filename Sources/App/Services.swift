@@ -242,13 +242,17 @@ enum SpeedService {
     // Cloudflare 测速端点（已用 curl 实测：__down 返回指定字节，__up POST 返回 200）。
     private static let downURL = "https://speed.cloudflare.com/__down?bytes="
     private static let upURL = "https://speed.cloudflare.com/__up"
+    // 国内测速下载源：清华镜像（已实测支持 Range 分段下载）
+    private static let domesticDownURL = "https://mirrors.tuna.tsinghua.edu.cn/debian-cd/current/amd64/iso-cd/debian-13.8.0-amd64-netinst.iso"
 
-    static func run(progress: @escaping (String) -> Void) async throws -> SpeedResult {
-        progress("测延迟…")
-        let (latency, jitter) = try await measureLatency()
+    /// 按线路选测速服务器：国内直连用国内镜像测下载/延迟；
+    /// 国外出口用 Cloudflare（经节点出口就近接入）。国内暂无公开上传测速源，上传仍走 Cloudflare 并标注。
+    static func run(domestic: Bool, country: String, progress: @escaping (String) -> Void) async throws -> SpeedResult {
+        progress(domestic ? "国内线路测延迟…" : "国外出口测延迟…")
+        let (latency, jitter) = try await measureLatency(domestic: domestic)
 
-        progress("测下载…")
-        let download = try await measureDownload()
+        progress(domestic ? "国内服务器测下载…" : "出口就近服务器测下载…")
+        let download = domestic ? try await measureDomesticDownload() : try await measureDownload()
 
         progress("测上传…")
         let upload = try await measureUpload()
@@ -258,15 +262,51 @@ enum SpeedService {
             uploadMbps: upload,
             latencyMs: latency,
             jitterMs: jitter,
+            serverLabel: domestic
+                ? "国内直连 · 下载/延迟：清华镜像，上传：Cloudflare"
+                : "国外出口（\(country)）· Cloudflare 出口就近",
             testedAt: Date()
         )
     }
 
-    private static func measureLatency() async throws -> (Double, Double) {
+    private static func getRange(_ urlString: String, start: Int, length: Int) async throws -> Data {
+        guard let url = URL(string: urlString) else { throw ServiceError.badURL }
+        var request = URLRequest(url: url)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue("bytes=\(start)-\(start + length - 1)", forHTTPHeaderField: "Range")
+        let (data, response) = try await Network.session.data(for: request)
+        if let http = response as? HTTPURLResponse, http.statusCode != 200 && http.statusCode != 206 {
+            throw ServiceError.badResponse("国内测速源返回 HTTP \(http.statusCode)")
+        }
+        return data
+    }
+
+    private static func measureDomesticDownload() async throws -> Double {
+        let sizes = [5_000_000, 10_000_000, 25_000_000]
+        var offset = 0
+        var totalBytes = 0
+        var totalTime: TimeInterval = 0
+        for size in sizes {
+            let start = Date()
+            let data = try await getRange(domesticDownURL, start: offset, length: size)
+            totalTime += Date().timeIntervalSince(start)
+            totalBytes += data.count
+            offset += size
+            if totalTime > 12 { break }
+        }
+        guard totalTime > 0 else { return 0 }
+        return Double(totalBytes) * 8 / totalTime / 1_000_000
+    }
+
+    private static func measureLatency(domestic: Bool) async throws -> (Double, Double) {
         var samples: [Double] = []
         for _ in 0..<5 {
             let start = Date()
-            _ = try await Network.get(downURL + "0")
+            if domestic {
+                _ = try await getRange(domesticDownURL, start: 0, length: 1)
+            } else {
+                _ = try await Network.get(downURL + "0")
+            }
             samples.append(Date().timeIntervalSince(start) * 1000)
         }
         let sorted = samples.sorted()
