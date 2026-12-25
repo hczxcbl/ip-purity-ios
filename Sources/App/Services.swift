@@ -632,6 +632,21 @@ enum SpeedService {
         }
     }
 
+    /// 流式下载（无 Range），边下边回调字节数。
+    private static func streamDownload(_ urlString: String,
+                                       onBytes: @escaping (Int) -> Void) async throws -> Int {
+        guard let url = URL(string: urlString) else { throw ServiceError.badURL }
+        var request = URLRequest(url: url)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.timeoutInterval = 30
+        return try await withCheckedThrowingContinuation { continuation in
+            let downloader = StreamDownloader(onBytes: onBytes, continuation: continuation)
+            let session = URLSession(configuration: .ephemeral, delegate: downloader, delegateQueue: nil)
+            downloader.session = session
+            session.dataTask(with: request).resume()
+        }
+    }
+
     final class StreamDownloader: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         private let onBytes: (Int) -> Void
         private var continuation: CheckedContinuation<Int, Error>?
@@ -723,43 +738,49 @@ enum SpeedService {
     }
 
     private static func measureDownload(live: @escaping (Double) -> Void = { _ in }) async throws -> Double {
-        let sizes = [1_000_000, 5_000_000, 10_000_000]
+        // 流式下载，边下边实时回调速度（每 0.3 秒），不等整段下完
+        let sizes = [5_000_000, 10_000_000, 25_000_000]
+        let start = Date()
+        let counter = LiveCounter(start: start, live: live)
         var totalBytes = 0
-        var totalTime: TimeInterval = 0
         for size in sizes {
-            let start = Date()
-            let data = try await Network.get(downURL + String(size))
-            totalTime += Date().timeIntervalSince(start)
-            totalBytes += data.count
-            if totalTime > 0 { live(Double(totalBytes) * 8 / totalTime / 1_000_000) }
-            if totalTime > 12 { break }
+            totalBytes += try await streamDownload(downURL + String(size)) { bytes in
+                counter.add(bytes)
+            }
+            if Date().timeIntervalSince(start) > 10 { break }
         }
-        guard totalTime > 0 else { return 0 }
-        return Double(totalBytes) * 8 / totalTime / 1_000_000
+        let elapsed = Date().timeIntervalSince(start)
+        guard elapsed > 0 else { return 0 }
+        let mbps = Double(totalBytes) * 8 / elapsed / 1_000_000
+        live(mbps)
+        return mbps
     }
 
     private static func measureUpload(live: @escaping (Double) -> Void = { _ in }) async throws -> Double {
         guard let url = URL(string: upURL) else { throw ServiceError.badURL }
-        let sizes = [1_000_000, 2_000_000, 4_000_000]
+        // 小块连续上传，每块完成就实时回调速度
+        let chunk = 256_000
+        let start = Date()
         var totalBytes = 0
-        var totalTime: TimeInterval = 0
-        for size in sizes {
+        while Date().timeIntervalSince(start) < 8 {
             var request = URLRequest(url: url)
             request.httpMethod = "POST"
             request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
-            let body = Data(repeating: 0, count: size)
-            let start = Date()
+            let body = Data(repeating: 0, count: chunk)
             let (_, response) = try await Network.session.upload(for: request, from: body)
-            totalTime += Date().timeIntervalSince(start)
             if let http = response as? HTTPURLResponse, http.statusCode != 200 {
                 throw ServiceError.badResponse("上传测速返回 HTTP \(http.statusCode)")
             }
-            totalBytes += size
-            if totalTime > 0 { live(Double(totalBytes) * 8 / totalTime / 1_000_000) }
-            if totalTime > 12 { break }
+            totalBytes += chunk
+            let elapsed = Date().timeIntervalSince(start)
+            if elapsed > 0 { live(Double(totalBytes) * 8 / elapsed / 1_000_000) }
+            if totalBytes >= 8_000_000 { break }
         }
-        guard totalTime > 0 else { return 0 }
-        return Double(totalBytes) * 8 / totalTime / 1_000_000
+        let elapsed = Date().timeIntervalSince(start)
+        guard elapsed > 0 else { return 0 }
+        let mbps = Double(totalBytes) * 8 / elapsed / 1_000_000
+        live(mbps)
+        return mbps
     }
 }
 
