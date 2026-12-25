@@ -247,24 +247,31 @@ enum SpeedService {
 
     /// 按线路选测速服务器：国内直连用国内镜像测下载/延迟；
     /// 国外出口用 Cloudflare（经节点出口就近接入）。国内暂无公开上传测速源，上传仍走 Cloudflare 并标注。
-    static func run(domestic: Bool, country: String, progress: @escaping (String) -> Void) async throws -> SpeedResult {
+    static func run(domestic: Bool, country: String, isp: String, progress: @escaping (String) -> Void) async throws -> SpeedResult {
         var sourceLines: [String] = []
         let latency: Double
         let jitter: Double
         let download: Double
         if domestic {
-            // 国内直连：后台依次跑 3 个国内源，不跳转
-            let sources: [(String, String)] = [
-                ("清华镜像（北京）", domesticDownURL),
-                ("华为云镜像", "https://repo.huaweicloud.com/debian-cd/current/amd64/iso-cd/debian-13.8.0-amd64-netinst.iso"),
-                ("北外镜像（北京）", "https://mirrors.bfsu.edu.cn/debian-cd/current/amd64/iso-cd/debian-13.8.0-amd64-netinst.iso")
-            ]
+            // 国内直连：按运营商匹配 Speedtest 国内节点，后台测 3 个，不跳转
+            let carrier = carrierName(isp)
+            progress("匹配\(carrier)测速节点…")
+            var nodes = await carrierNodes(carrier: carrier)
+            if nodes.isEmpty {
+                nodes = [
+                    ("清华镜像（北京）", domesticDownURL),
+                    ("华为云镜像", "https://repo.huaweicloud.com/debian-cd/current/amd64/iso-cd/debian-13.8.0-amd64-netinst.iso"),
+                    ("北外镜像（北京）", "https://mirrors.bfsu.edu.cn/debian-cd/current/amd64/iso-cd/debian-13.8.0-amd64-netinst.iso")
+                ]
+            }
             var speeds: [Double] = []
             var latencies: [Double] = []
-            for (name, url) in sources {
+            for (name, url) in nodes.prefix(3) {
                 progress("测速中：\(name)…")
                 do {
-                    let (lat, mbps) = try await measureSource(url)
+                    let (lat, mbps) = url.contains("/speedtest/")
+                        ? try await measureOoklaNode(url)
+                        : try await measureSource(url)
                     speeds.append(mbps)
                     latencies.append(lat)
                     sourceLines.append(String(format: "%@：下载 %.1f Mbps · 延迟 %.0f ms", name, mbps, lat))
@@ -291,7 +298,7 @@ enum SpeedService {
             latencyMs: latency,
             jitterMs: jitter,
             serverLabel: domestic
-                ? "国内直连 · 3 个国内源后台测速，上传：Cloudflare"
+                ? "国内直连 · \(carrierName(isp))节点后台测速，上传：Cloudflare"
                 : "国外出口（\(country)）· Cloudflare 出口就近",
             sourceLines: sourceLines,
             testedAt: Date()
@@ -308,6 +315,67 @@ enum SpeedService {
             throw ServiceError.badResponse("国内测速源返回 HTTP \(http.statusCode)")
         }
         return data
+    }
+
+    static func carrierName(_ isp: String) -> String {
+        let lower = isp.lowercased()
+        if lower.contains("telecom") || isp.contains("电信") { return "电信" }
+        if lower.contains("mobile") || lower.contains("cmcc") || isp.contains("移动") { return "移动" }
+        if lower.contains("unicom") || isp.contains("联通") { return "联通" }
+        return "国内"
+    }
+
+    /// 从 Speedtest 服务器列表（按请求 IP 就近排序）里挑同运营商国内节点。
+    static func carrierNodes(carrier: String) async -> [(String, String)] {
+        guard carrier != "国内",
+              let data = try? await Network.get("https://www.speedtest.net/speedtest-servers-static.php"),
+              let xml = String(data: data, encoding: .utf8) else { return [] }
+        let keywords: [String]
+        switch carrier {
+        case "电信": keywords = ["telecom", "电信", "chinanet"]
+        case "移动": keywords = ["mobile", "移动", "cmcc"]
+        default: keywords = ["unicom", "联通"]
+        }
+        var results: [(String, String)] = []
+        let pattern = "<server url=\"[^\"]*\"[^>]*name=\"([^\"]*)\"[^>]*cc=\"CN\"[^>]*sponsor=\"([^\"]*)\"[^>]*host=\"([^\"]*)\""
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let range = NSRange(xml.startIndex..., in: xml)
+        for match in regex.matches(in: xml, range: range) {
+            guard let nameRange = Range(match.range(at: 1), in: xml),
+                  let sponsorRange = Range(match.range(at: 2), in: xml),
+                  let hostRange = Range(match.range(at: 3), in: xml) else { continue }
+            let name = String(xml[nameRange])
+            let sponsor = String(xml[sponsorRange])
+            let host = String(xml[hostRange])
+            let haystack = (name + " " + sponsor).lowercased()
+            if keywords.contains(where: { haystack.contains($0) }) {
+                results.append(("\(carrier) · \(name)（\(sponsor)）", "https://\(host)/speedtest/"))
+            }
+            if results.count >= 3 { break }
+        }
+        return results
+    }
+
+    /// Ookla 节点测速：latency.txt 测延迟，4 连接并行下 random 文件测下载。
+    static func measureOoklaNode(_ base: String) async throws -> (Double, Double) {
+        let latStart = Date()
+        _ = try await Network.get(base + "latency.txt")
+        let latency = Date().timeIntervalSince(latStart) * 1000
+        let start = Date()
+        let totalBytes = try await withThrowingTaskGroup(of: Int.self) { group in
+            for _ in 0..<4 {
+                group.addTask {
+                    let data = try await Network.get(base + "random3000x3000.jpg")
+                    return data.count
+                }
+            }
+            var sum = 0
+            for try await count in group { sum += count }
+            return sum
+        }
+        let elapsed = Date().timeIntervalSince(start)
+        guard elapsed > 0 else { return (latency, 0) }
+        return (latency, Double(totalBytes) * 8 / elapsed / 1_000_000)
     }
 
     private static func measureSource(_ url: String) async throws -> (Double, Double) {
