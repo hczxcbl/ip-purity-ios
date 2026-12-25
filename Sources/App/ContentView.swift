@@ -351,6 +351,26 @@ struct ContentView: View {
             .disabled(vm.isTesting)
             .opacity(vm.isTesting ? 0.6 : 1)
 
+            HStack(spacing: 10) {
+                Link(destination: URL(string: "https://www.speedtest.cn")!) {
+                    Text("测速网").font(.footnote).bold().foregroundColor(.cyan)
+                        .frame(maxWidth: .infinity).padding(.vertical, 10)
+                        .background(Color.white.opacity(0.07))
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                Link(destination: URL(string: "https://test.ustc.edu.cn")!) {
+                    Text("中科大测速").font(.footnote).bold().foregroundColor(.cyan)
+                        .frame(maxWidth: .infinity).padding(.vertical, 10)
+                        .background(Color.white.opacity(0.07))
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                Link(destination: URL(string: "https://www.speedtest.net")!) {
+                    Text("Speedtest").font(.footnote).bold().foregroundColor(.cyan)
+                        .frame(maxWidth: .infinity).padding(.vertical, 10)
+                        .background(Color.white.opacity(0.07))
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+            }
             if vm.isChecking || vm.isTesting {
                 HStack(spacing: 10) {
                     ProgressView().tint(.cyan)
