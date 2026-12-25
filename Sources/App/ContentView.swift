@@ -143,7 +143,9 @@ struct ContentView: View {
                     header
                     localCard
                     if let result = vm.checkResult { resultCard(result) }
-                    if let speed = vm.speedResult { speedCard(speed) }
+                    if vm.speedResult != nil || vm.isTesting || showWebSpeed || !webSpeedResult.isEmpty {
+                        speedCard(vm.speedResult)
+                    }
                     actionCard
                     if vm.batchResults.count > 1 { batchCard }
                     if !vm.history.isEmpty { historyCard }
@@ -280,20 +282,33 @@ struct ContentView: View {
         }
     }
 
-    private func speedCard(_ speed: SpeedResult) -> some View {
+    private func speedCard(_ speed: SpeedResult?) -> some View {
         card {
             sectionTitle("测速结果", "speedometer")
-            Text(speed.serverLabel).font(.footnote).foregroundColor(.white.opacity(0.6))
-            ForEach(speed.sourceLines, id: \.self) { line in
-                Text(line).font(.subheadline).foregroundColor(.white.opacity(0.9))
+            if let speed = speed {
+                Text(speed.serverLabel).font(.footnote).foregroundColor(.white.opacity(0.6))
+                ForEach(speed.sourceLines, id: \.self) { line in
+                    Text(line).font(.subheadline).foregroundColor(.white.opacity(0.9))
+                }
+            } else if vm.isTesting {
+                HStack(spacing: 10) {
+                    ProgressView().tint(.cyan)
+                    Text(vm.statusText.isEmpty ? "测速中…" : vm.statusText)
+                        .font(.subheadline).foregroundColor(.white.opacity(0.75))
+                }
+            }
+            if !webSpeedResult.isEmpty {
+                Text(webSpeedResult)
+                    .font(.subheadline).foregroundColor(.cyan)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack(spacing: 12) {
-                metric("下载", String(format: "%.1f", speed.downloadMbps), "Mbps", "arrow.down.circle.fill", .cyan)
-                metric("上传", String(format: "%.1f", speed.uploadMbps), "Mbps", "arrow.up.circle.fill", .purple)
+                metric("下载", speed.map { String(format: "%.1f", $0.downloadMbps) } ?? "-", "Mbps", "arrow.down.circle.fill", .cyan)
+                metric("上传", speed.map { String(format: "%.1f", $0.uploadMbps) } ?? "-", "Mbps", "arrow.up.circle.fill", .purple)
             }
             HStack(spacing: 12) {
-                metric("延迟", String(format: "%.0f", speed.latencyMs), "ms", "timer", .green)
-                metric("抖动", String(format: "%.0f", speed.jitterMs), "ms", "waveform.path", .orange)
+                metric("延迟", speed.map { String(format: "%.0f", $0.latencyMs) } ?? "-", "ms", "timer", .green)
+                metric("抖动", speed.map { String(format: "%.0f", $0.jitterMs) } ?? "-", "ms", "waveform.path", .orange)
             }
         }
     }
@@ -352,6 +367,8 @@ struct ContentView: View {
             }
 
             Button {
+                webSpeedResult = "测速中 · 正在连接测速网节点…"
+                showWebSpeed = true
                 Task { await vm.runSpeedTest() }
             } label: {
                 Label("一键测速", systemImage: "speedometer")
@@ -364,29 +381,6 @@ struct ContentView: View {
             }
             .disabled(vm.isTesting)
             .opacity(vm.isTesting ? 0.6 : 1)
-
-            Button {
-                webSpeedResult = "测速中 · 正在连接测速网节点…"
-                showWebSpeed = true
-            } label: {
-                Label("测速网测速（自动）", systemImage: "globe")
-                    .font(.headline).foregroundColor(.white)
-                    .frame(maxWidth: .infinity).padding(.vertical, 14)
-                    .background(Color.white.opacity(0.10))
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(Color.white.opacity(0.16), lineWidth: 1))
-            }
-            if showWebSpeed && webSpeedResult.isEmpty {
-                Text("测速中 · 正在连接测速网节点…")
-                    .font(.subheadline).foregroundColor(.cyan)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            if !webSpeedResult.isEmpty {
-                Text(webSpeedResult)
-                    .font(.subheadline).foregroundColor(.cyan)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
 
             if vm.isChecking || vm.isTesting {
                 HStack(spacing: 10) {
