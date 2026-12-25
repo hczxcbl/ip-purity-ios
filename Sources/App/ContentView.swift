@@ -514,7 +514,7 @@ struct SpeedWebView: UIViewRepresentable {
                 var els = Array.prototype.slice.call(document.querySelectorAll('button, a, div, span, i'));
                 els.forEach(function(el){
                   var t = (el.innerText || '').trim();
-                  if (t === '我知道了' || t === '暂不安装' || t === '以后再说') {
+                  if (t === '我知道了' || t === '暂不安装' || t === '以后再说' || t === '×' || t === '✕' || t === '╳') {
                     popup = true;
                     if (el.click) el.click();
                   }
@@ -528,18 +528,31 @@ struct SpeedWebView: UIViewRepresentable {
                 var started = text.indexOf('正在连接测速节点') >= 0 || text.indexOf('下载 / Mbps') >= 0 || text.indexOf('下载/Mbps') >= 0;
                 // 每 2 秒点一次测速大圆，直到真正开始（最多点约 60 秒）
                 if (!started && !popup && tick % 4 === 0) {
-                  var btn = document.querySelector('.start-speed-circle') || document.querySelector('.start-circle');
-                  if (btn) {
-                    var r = btn.getBoundingClientRect();
-                    var cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-                    ['touchstart','touchend','mousedown','mouseup','click'].forEach(function(type){
-                      var ev;
-                      try { ev = new MouseEvent(type, {bubbles:true, cancelable:true, clientX:cx, clientY:cy}); }
-                      catch(e) { ev = new Event(type, {bubbles:true, cancelable:true}); }
-                      btn.dispatchEvent(ev);
-                    });
-                    if (btn.click) btn.click();
-                  }
+                  var targets = [];
+                  var byClass = document.querySelector('.start-speed-circle') || document.querySelector('.start-circle');
+                  if (byClass) targets.push(byClass);
+                  els.forEach(function(el){
+                    var t = (el.innerText || '').trim();
+                    if (t === '测速') {
+                      var r = el.getBoundingClientRect();
+                      if (r.width >= 60 && r.height >= 40) targets.push(el);
+                    }
+                  });
+                  targets.forEach(function(btn){
+                    var node = btn;
+                    for (var depth = 0; depth < 4 && node; depth++) {
+                      var r = node.getBoundingClientRect();
+                      var cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+                      ['touchstart','touchend','mousedown','mouseup','click'].forEach(function(type){
+                        var ev;
+                        try { ev = new MouseEvent(type, {bubbles:true, cancelable:true, clientX:cx, clientY:cy}); }
+                        catch(e) { ev = new Event(type, {bubbles:true, cancelable:true}); }
+                        node.dispatchEvent(ev);
+                      });
+                      if (node.click) node.click();
+                      node = node.parentElement;
+                    }
+                  });
                 }
                 window.webkit.messageHandlers.speedResult.postMessage(text);
               }, 500);
