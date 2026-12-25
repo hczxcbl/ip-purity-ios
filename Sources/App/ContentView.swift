@@ -282,6 +282,31 @@ struct ContentView: View {
         }
     }
 
+    private func runWebSpeedAndWait() async {
+        webSpeedResult = "国内直连测速中 · 正在连接测速网节点…"
+        showWebSpeed = true
+        var waited = 0
+        while showWebSpeed && waited < 220 {
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            waited += 1
+        }
+    }
+
+    private func runSequencedSpeed() async {
+        if vm.checkResult == nil {
+            await vm.checkCurrent()
+        }
+        let country = vm.checkResult?.country ?? ""
+        let isDomestic = country.hasPrefix("China") || country.contains("中国")
+        if isDomestic {
+            await runWebSpeedAndWait()
+            await vm.runSpeedTest()
+        } else {
+            await vm.runSpeedTest()
+            await runWebSpeedAndWait()
+        }
+    }
+
     private func speedCard(_ speed: SpeedResult?) -> some View {
         card {
             sectionTitle("测速结果", "speedometer")
@@ -388,9 +413,7 @@ struct ContentView: View {
             }
 
             Button {
-                webSpeedResult = "测速中 · 正在连接测速网节点…"
-                showWebSpeed = true
-                Task { await vm.runSpeedTest() }
+                Task { await runSequencedSpeed() }
             } label: {
                 Label("一键测速", systemImage: "speedometer")
                     .font(.headline).foregroundColor(.white)
@@ -400,8 +423,8 @@ struct ContentView: View {
                     .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
                         .stroke(Color.white.opacity(0.16), lineWidth: 1))
             }
-            .disabled(vm.isTesting)
-            .opacity(vm.isTesting ? 0.6 : 1)
+            .disabled(vm.isTesting || showWebSpeed)
+            .opacity((vm.isTesting || showWebSpeed) ? 0.6 : 1)
 
             if vm.isChecking || vm.isTesting {
                 HStack(spacing: 10) {
