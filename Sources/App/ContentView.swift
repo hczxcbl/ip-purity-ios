@@ -303,25 +303,45 @@ struct ContentView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack(spacing: 12) {
-                metric("下载", speed.map { String(format: "%.1f", $0.downloadMbps) } ?? "-", "Mbps", "arrow.down.circle.fill", .cyan)
-                metric("上传", speed.map { String(format: "%.1f", $0.uploadMbps) } ?? "-", "Mbps", "arrow.up.circle.fill", .purple)
+                metric("下载", speed.map { String(format: "%.1f", $0.downloadMbps) } ?? "-", "Mbps", "arrow.down.circle.fill", .cyan, webValue("下载"))
+                metric("上传", speed.map { String(format: "%.1f", $0.uploadMbps) } ?? "-", "Mbps", "arrow.up.circle.fill", .purple, webValue("上传"))
             }
             HStack(spacing: 12) {
-                metric("延迟", speed.map { String(format: "%.0f", $0.latencyMs) } ?? "-", "ms", "timer", .green)
-                metric("抖动", speed.map { String(format: "%.0f", $0.jitterMs) } ?? "-", "ms", "waveform.path", .orange)
+                metric("延迟", speed.map { String(format: "%.0f", $0.latencyMs) } ?? "-", "ms", "timer", .green, webValue("时延"))
+                metric("抖动", speed.map { String(format: "%.0f", $0.jitterMs) } ?? "-", "ms", "waveform.path", .orange, webValue("抖动"))
             }
+            Text("左侧为出口 IP 测速，右侧青色为测速网节点测速")
+                .font(.caption2).foregroundColor(.white.opacity(0.4))
         }
     }
 
-    private func metric(_ title: String, _ value: String, _ unit: String, _ icon: String, _ tint: Color) -> some View {
+    private func webValue(_ keyword: String) -> String? {
+        let pattern = keyword + "\\s*([0-9]+(\\.[0-9]+)?)"
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+        let ns = webSpeedResult as NSString
+        guard let m = regex.firstMatch(in: webSpeedResult, range: NSRange(location: 0, length: ns.length)),
+              m.numberOfRanges > 1 else { return nil }
+        return ns.substring(with: m.range(at: 1))
+    }
+
+    private func metric(_ title: String, _ value: String, _ unit: String, _ icon: String, _ tint: Color, _ web: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: icon).foregroundColor(tint)
                 Text(title).font(.footnote).foregroundColor(.white.opacity(0.6))
+                Spacer()
+                if web != nil {
+                    Text("测速网").font(.caption2).foregroundColor(.cyan.opacity(0.8))
+                }
             }
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(value).font(.system(size: 26, weight: .bold, design: .rounded)).foregroundColor(.white)
+                Text(value).font(.system(size: 24, weight: .bold, design: .rounded)).foregroundColor(.white)
                 Text(unit).font(.caption).foregroundColor(.white.opacity(0.5))
+                Spacer()
+                if let web = web {
+                    Text(web).font(.system(size: 18, weight: .bold, design: .rounded)).foregroundColor(.cyan)
+                    Text(unit).font(.caption2).foregroundColor(.cyan.opacity(0.6))
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -590,6 +610,9 @@ struct SpeedWebView: UIViewRepresentable {
                 var parts = ["下载 \(down) Mbps", "上传 \(up) Mbps"]
                 if let ping = capture("时延\\s*/\\s*ms\\s*([0-9]+)") {
                     parts.append("时延 \(ping) ms")
+                }
+                if let jitter = capture("抖动\\s*/\\s*ms\\s*([0-9]+(\\.[0-9]+)?)") {
+                    parts.append("抖动 \(jitter) ms")
                 }
                 parent.result = "测速网结果" + (node.isEmpty ? "" : "（\(node)）") + "：" + parts.joined(separator: " · ")
                 return
