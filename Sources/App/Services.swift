@@ -282,20 +282,24 @@ enum SpeedService {
     }
 
     private static func measureDomesticDownload() async throws -> Double {
-        let sizes = [5_000_000, 10_000_000, 25_000_000]
-        var offset = 0
-        var totalBytes = 0
-        var totalTime: TimeInterval = 0
-        for size in sizes {
-            let start = Date()
-            let data = try await getRange(domesticDownURL, start: offset, length: size)
-            totalTime += Date().timeIntervalSince(start)
-            totalBytes += data.count
-            offset += size
-            if totalTime > 12 { break }
+        // 4 条连接并行下载（单连接测不满宽带，专业测速站都是多连接）
+        let connections = 4
+        let chunk = 15_000_000
+        let start = Date()
+        let totalBytes = try await withThrowingTaskGroup(of: Int.self) { group in
+            for i in 0..<connections {
+                group.addTask {
+                    let data = try await getRange(domesticDownURL, start: i * chunk, length: chunk)
+                    return data.count
+                }
+            }
+            var sum = 0
+            for try await count in group { sum += count }
+            return sum
         }
-        guard totalTime > 0 else { return 0 }
-        return Double(totalBytes) * 8 / totalTime / 1_000_000
+        let elapsed = Date().timeIntervalSince(start)
+        guard elapsed > 0 else { return 0 }
+        return Double(totalBytes) * 8 / elapsed / 1_000_000
     }
 
     private static func measureLatency(domestic: Bool) async throws -> (Double, Double) {
