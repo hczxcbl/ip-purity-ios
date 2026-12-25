@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 enum ServiceError: LocalizedError {
     case badURL
@@ -267,5 +268,35 @@ enum HistoryStore {
         if let data = try? JSONEncoder().encode(items) {
             UserDefaults.standard.set(data, forKey: key)
         }
+    }
+}
+
+enum LocalIPService {
+    /// 手机本地 IP：Wi-Fi（en0）和蜂窝数据（pdp_ip0）的局域网地址，如 192.168.x.x。
+    static func addresses() -> [String] {
+        var results: [String] = []
+        var ifaddr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return results }
+        defer { freeifaddrs(ifaddr) }
+        var pointer: UnsafeMutablePointer<ifaddrs>? = first
+        while let current = pointer {
+            let interface = current.pointee
+            let name = String(cString: interface.ifa_name)
+            if name == "en0" || name == "pdp_ip0" {
+                let family = interface.ifa_addr.pointee.sa_family
+                if family == UInt8(AF_INET) || family == UInt8(AF_INET6) {
+                    var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                    if getnameinfo(interface.ifa_addr, socklen_t(interface.ifa_addr.pointee.sa_len),
+                                   &hostname, socklen_t(hostname.count),
+                                   nil, 0, NI_NUMERICHOST) == 0 {
+                        let ip = String(cString: hostname)
+                        let label = name == "en0" ? "Wi-Fi" : "蜂窝数据"
+                        results.append("\(label)：\(ip)")
+                    }
+                }
+            }
+            pointer = interface.ifa_next
+        }
+        return results
     }
 }
