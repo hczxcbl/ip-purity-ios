@@ -76,7 +76,7 @@ final class ViewModel: ObservableObject {
             let info = try await IPService.lookup(ip)
             checkResult = info
             let domestic = info.country.contains("China") || info.country.contains("CN") || info.country.contains("中国")
-            let result = try await SpeedService.run(domestic: domestic, country: info.country, isp: info.isp) { [weak self] text in
+            let result = try await SpeedService.run(domestic: domestic, country: info.country, isp: info.isp, region: info.country) { [weak self] text in
                 Task { @MainActor in self?.statusText = text }
             }
             speedResult = result
