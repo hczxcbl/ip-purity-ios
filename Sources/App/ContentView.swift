@@ -209,25 +209,18 @@ struct ContentView: View {
 
     private var localCard: some View {
         card {
-            HStack {
-                sectionTitle("手机本地 IP", "iphone")
+            HStack(spacing: 8) {
+                Image(systemName: "iphone").foregroundStyle(accentGradient)
+                Text("手机本地 IP").font(.subheadline).foregroundColor(.white.opacity(0.7))
+                Spacer()
+                Text(vm.localIPs.isEmpty ? "未检测到" : vm.localIPs.joined(separator: " · "))
+                    .font(.system(.footnote, design: .monospaced))
+                    .foregroundColor(.white.opacity(0.92))
+                    .lineLimit(1).minimumScaleFactor(0.7)
                 Button {
                     vm.refreshLocalIPs()
                 } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .foregroundColor(.cyan)
-                        .padding(8)
-                        .background(Color.white.opacity(0.08))
-                        .clipShape(Circle())
-                }
-            }
-            if vm.localIPs.isEmpty {
-                Text("未检测到本地 IP").foregroundColor(.white.opacity(0.5))
-            } else {
-                ForEach(vm.localIPs, id: \.self) { line in
-                    Text(line)
-                        .font(.system(.body, design: .monospaced))
-                        .foregroundColor(.white.opacity(0.92))
+                    Image(systemName: "arrow.clockwise").foregroundColor(.cyan)
                 }
             }
         }
@@ -316,6 +309,7 @@ struct ContentView: View {
 
     private func runSequencedSpeed() async {
         vm.speedResult = nil
+        vm.liveExit = [:]
         webSpeedResult = ""
         speedPhase = "正在检测当前 IP…"
         await vm.checkCurrent()
@@ -373,7 +367,7 @@ struct ContentView: View {
     private func exitText(_ final: Double?, _ key: String) -> String {
         if let final = final { return String(format: key == "download" || key == "upload" ? "%.1f" : "%.0f", final) }
         if let live = vm.liveExit[key] { return String(format: key == "download" || key == "upload" ? "%.1f" : "%.0f", live) }
-        return "-"
+        return "0"
     }
 
     private func webValue(_ keyword: String) -> String? {
@@ -401,7 +395,7 @@ struct ContentView: View {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text("国内直连").font(.caption2).foregroundColor(.cyan.opacity(0.8))
                     .frame(width: 44, alignment: .leading)
-                Text(web ?? "-").font(.system(size: 22, weight: .bold, design: .rounded)).foregroundColor(.cyan)
+                Text(web ?? "0").font(.system(size: 22, weight: .bold, design: .rounded)).foregroundColor(.cyan)
                     .lineLimit(1).minimumScaleFactor(0.6)
                 Text(unit).font(.caption).foregroundColor(.cyan.opacity(0.6))
             }
@@ -492,10 +486,13 @@ struct ContentView: View {
                 Button("清空") { vm.clearHistory() }
                     .font(.footnote).foregroundColor(.red.opacity(0.85))
             }
-            ForEach(vm.history) { item in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(item.title).font(.subheadline).bold().foregroundColor(.white)
-                    Text(item.detail).font(.footnote).foregroundColor(.white.opacity(0.55))
+            ForEach(vm.history.prefix(5)) { item in
+                HStack(spacing: 8) {
+                    Text(item.title).font(.footnote).foregroundColor(.white)
+                        .lineLimit(1)
+                    Text(item.detail).font(.caption).foregroundColor(.white.opacity(0.5))
+                        .lineLimit(1).truncationMode(.tail)
+                    Spacer()
                     Text(item.date, style: .time)
                         .font(.caption2).foregroundColor(.white.opacity(0.4))
                 }
