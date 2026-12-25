@@ -1,4 +1,5 @@
 import SwiftUI
+import WebKit
 
 @MainActor
 final class ViewModel: ObservableObject {
@@ -111,6 +112,8 @@ final class ViewModel: ObservableObject {
 
 struct ContentView: View {
     @StateObject private var vm = ViewModel()
+    @State private var showWebSpeed = false
+    @State private var webSpeedResult = ""
 
     private let bgGradient = LinearGradient(
         colors: [Color(red: 0.03, green: 0.05, blue: 0.13),
@@ -144,6 +147,9 @@ struct ContentView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .sheet(isPresented: $showWebSpeed) {
+            SpeedWebSheet(result: $webSpeedResult)
+        }
         .task {
             vm.refreshLocalIPs()
             if vm.checkResult == nil {
@@ -353,6 +359,23 @@ struct ContentView: View {
             }
             .disabled(vm.isTesting)
             .opacity(vm.isTesting ? 0.6 : 1)
+            Button {
+                webSpeedResult = ""
+                showWebSpeed = true
+            } label: {
+                Label("测速网测速（自动）", systemImage: "globe")
+                    .font(.headline).foregroundColor(.white)
+                    .frame(maxWidth: .infinity).padding(.vertical, 14)
+                    .background(Color.white.opacity(0.10))
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(Color.white.opacity(0.16), lineWidth: 1))
+            }
+            if !webSpeedResult.isEmpty {
+                Text(webSpeedResult)
+                    .font(.subheadline).foregroundColor(.cyan)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
 
             if vm.isChecking || vm.isTesting {
                 HStack(spacing: 10) {
@@ -436,5 +459,117 @@ struct ContentView: View {
         if purity >= 80 { return .green }
         if purity >= 50 { return .orange }
         return .red
+    }
+}
+
+// MARK: - 测速网网页自动测速（App 内打开网站，自动点测速并回传结果）
+struct SpeedWebView: UIViewRepresentable {
+    @Binding var result: String
+    @Environment(\.dismiss) private var dismiss
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.userContentController.add(context.coordinator, name: "speedResult")
+        let webView = WKWebView(frame: .zero, configuration: config)
+        webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+        webView.navigationDelegate = context.coordinator
+        if let url = URL(string: "https://www.speedtest.cn/") {
+            webView.load(URLRequest(url: url))
+        }
+        return webView
+    }
+
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+
+    final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+        var parent: SpeedWebView
+        var clicked = false
+        init(_ parent: SpeedWebView) { self.parent = parent }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            let js = """
+            (function(){
+              if (window.__autoSpeed) return;
+              window.__autoSpeed = true;
+              var tries = 0;
+              var timer = setInterval(function(){
+                tries++;
+                var els = document.querySelectorAll('button, a, div, span');
+                for (var i = 0; i < els.length; i++) {
+                  var t = (els[i].innerText || '').trim();
+                  if (t === '测速' || t === '开始测速' || t === '重新测速') {
+                    els[i].click();
+                    break;
+                  }
+                }
+                var text = document.body ? document.body.innerText : '';
+                window.webkit.messageHandlers.speedResult.postMessage(text);
+                if (tries > 90) clearInterval(timer);
+              }, 1000);
+            })();
+            """
+            webView.evaluateJavaScript(js, completionHandler: nil)
+        }
+
+        func userContentController(_ userContentController: WKUserContentController,
+                                   didReceive message: WKScriptMessage) {
+            guard let text = message.body as? String else { return }
+            func grab(_ keywords: [String], unit: String) -> String? {
+                for keyword in keywords {
+                    if let range = text.range(of: keyword) {
+                        let tail = String(text[range.upperBound...].prefix(40))
+                        let numbers = tail.components(separatedBy: CharacterSet(charactersIn: "0123456789.").inverted)
+                            .filter { !$0.isEmpty && $0 != "." }
+                        if let first = numbers.first, let value = Double(first), value > 0 {
+                            return "\(keyword) \(first) \(unit)"
+                        }
+                    }
+                }
+                return nil
+            }
+            var parts: [String] = []
+            if let down = grab(["下载", "下行"], unit: "Mbps") { parts.append(down) }
+            if let up = grab(["上传", "上行"], unit: "Mbps") { parts.append(up) }
+            if let ping = grab(["延迟", "Ping", "ping"], unit: "ms") { parts.append(ping) }
+            if parts.count >= 2 {
+                parent.result = "测速网结果：" + parts.joined(separator: " · ")
+            }
+        }
+    }
+}
+
+struct SpeedWebSheet: View {
+    @Binding var result: String
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("测速网自动测速中…").font(.headline)
+                Spacer()
+                Button("关闭") { dismiss() }
+            }
+            .padding()
+            if !result.isEmpty {
+                Text(result).font(.subheadline).foregroundColor(.cyan)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal)
+            }
+            SpeedWebView(result: $result)
+                .frame(height: 1)
+                .opacity(0.01)
+            Spacer()
+            if result.isEmpty {
+                ProgressView()
+                Text("正在内部自动测速，请稍等…").foregroundColor(.secondary)
+                Spacer()
+            }
+        }
+        .onChange(of: result) { newValue in
+            if !newValue.isEmpty {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { dismiss() }
+            }
+        }
     }
 }
