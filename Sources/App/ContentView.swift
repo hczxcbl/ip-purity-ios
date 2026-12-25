@@ -4,6 +4,11 @@ import SwiftUI
 final class ViewModel: ObservableObject {
     @Published var checkResult: IPCheckResult?
     @Published var batchResults: [IPCheckResult] = []
+    @Published var localIPs: [String] = []
+
+    func refreshLocalIPs() {
+        localIPs = LocalIPService.addresses()
+    }
     @Published var speedResult: SpeedResult?
     @Published var history: [HistoryItem] = HistoryStore.load()
     @Published var inputIP = ""
@@ -105,6 +110,21 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section("手机本地 IP") {
+                    if vm.localIPs.isEmpty {
+                        Text("未检测到本地 IP").foregroundColor(.secondary)
+                    } else {
+                        ForEach(vm.localIPs, id: \.self) { line in
+                            Text(line)
+                        }
+                    }
+                    Button {
+                        vm.refreshLocalIPs()
+                    } label: {
+                        Label("重新检测本地 IP", systemImage: "iphone")
+                    }
+                }
+
                 if let result = vm.checkResult {
                     Section("检测结果") {
                         HStack {
@@ -225,6 +245,7 @@ struct ContentView: View {
             }
             .navigationTitle("IP纯净度与测速")
             .task {
+                vm.refreshLocalIPs()
                 if vm.checkResult == nil {
                     await vm.checkCurrent()
                 }
