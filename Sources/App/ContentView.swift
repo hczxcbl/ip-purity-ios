@@ -310,7 +310,7 @@ struct ContentView: View {
                 metric("延迟", speed.map { String(format: "%.0f", $0.latencyMs) } ?? "-", "ms", "timer", .green, webValue("时延"))
                 metric("抖动", speed.map { String(format: "%.0f", $0.jitterMs) } ?? "-", "ms", "waveform.path", .orange, webValue("抖动"))
             }
-            Text("左侧为出口 IP 测速，右侧青色为测速网节点测速")
+            Text("白色为出口 IP 测速，青色为测速网节点测速")
                 .font(.caption2).foregroundColor(.white.opacity(0.4))
         }
     }
@@ -325,23 +325,24 @@ struct ContentView: View {
     }
 
     private func metric(_ title: String, _ value: String, _ unit: String, _ icon: String, _ tint: Color, _ web: String? = nil) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: icon).foregroundColor(tint)
                 Text(title).font(.footnote).foregroundColor(.white.opacity(0.6))
-                Spacer()
-                if web != nil {
-                    Text("测速网").font(.caption2).foregroundColor(.cyan.opacity(0.8))
-                }
             }
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(value).font(.system(size: 24, weight: .bold, design: .rounded)).foregroundColor(.white)
+                Text("出口").font(.caption2).foregroundColor(.white.opacity(0.45))
+                    .frame(width: 30, alignment: .leading)
+                Text(value).font(.system(size: 22, weight: .bold, design: .rounded)).foregroundColor(.white)
+                    .lineLimit(1).minimumScaleFactor(0.6)
                 Text(unit).font(.caption).foregroundColor(.white.opacity(0.5))
-                Spacer()
-                if let web = web {
-                    Text(web).font(.system(size: 18, weight: .bold, design: .rounded)).foregroundColor(.cyan)
-                    Text(unit).font(.caption2).foregroundColor(.cyan.opacity(0.6))
-                }
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text("测速网").font(.caption2).foregroundColor(.cyan.opacity(0.8))
+                    .frame(width: 30, alignment: .leading)
+                Text(web ?? "-").font(.system(size: 22, weight: .bold, design: .rounded)).foregroundColor(.cyan)
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                Text(unit).font(.caption).foregroundColor(.cyan.opacity(0.6))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
