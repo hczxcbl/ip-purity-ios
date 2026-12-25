@@ -3,6 +3,7 @@ import SwiftUI
 @MainActor
 final class ViewModel: ObservableObject {
     @Published var checkResult: IPCheckResult?
+    @Published var batchResults: [IPCheckResult] = []
     @Published var speedResult: SpeedResult?
     @Published var history: [HistoryItem] = HistoryStore.load()
     @Published var inputIP = ""
@@ -31,14 +32,31 @@ final class ViewModel: ObservableObject {
     func checkInput() async {
         isChecking = true
         errorText = nil
-        statusText = "查询中…"
-        do {
-            let result = try await IPService.lookup(inputIP)
-            checkResult = result
-            addHistory(title: "查询 \(result.ip)",
-                       detail: "\(result.classification) · 纯净度 \(result.purity)% · \(result.country) · \(result.isp)")
-        } catch {
-            errorText = error.localizedDescription
+        // 支持一次粘贴多个 IP（空格/逗号/换行分隔），国内国外都能查
+        let tokens = inputIP
+            .components(separatedBy: CharacterSet(charactersIn: " \t\n\r,，;；"))
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        guard !tokens.isEmpty else {
+            isChecking = false
+            return
+        }
+        batchResults = []
+        var failures: [String] = []
+        for (index, token) in tokens.enumerated() {
+            statusText = "查询中 \(index + 1)/\(tokens.count)：\(token)"
+            do {
+                let result = try await IPService.lookup(token)
+                batchResults.append(result)
+                checkResult = result
+                addHistory(title: "查询 \(result.ip)",
+                           detail: "\(result.classification) · 纯净度 \(result.purity)% · \(result.country) · \(result.isp)")
+            } catch {
+                failures.append("\(token)：\(error.localizedDescription)")
+            }
+        }
+        if !failures.isEmpty {
+            errorText = failures.joined(separator: "\n")
         }
         statusText = ""
         isChecking = false
@@ -142,7 +160,7 @@ struct ContentView: View {
                     .disabled(vm.isChecking)
 
                     HStack {
-                        TextField("输入任意 IP，如 8.8.8.8", text: $vm.inputIP)
+                        TextField("输入任意 IP，多个用空格隔开", text: $vm.inputIP)
                             .keyboardType(.numbersAndPunctuation)
                             .autocorrectionDisabled()
                             .textInputAutocapitalization(.never)
@@ -167,6 +185,24 @@ struct ContentView: View {
                     }
                     if let error = vm.errorText {
                         Text(error).foregroundColor(.red).font(.footnote)
+                    }
+                }
+
+                if vm.batchResults.count > 1 {
+                    Section("批量检测结果（\(vm.batchResults.count) 个）") {
+                        ForEach(vm.batchResults) { item in
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack {
+                                    Text(item.ip).font(.subheadline).bold()
+                                    Spacer()
+                                    Text("\(item.classification) · \(item.purity)%")
+                                        .font(.subheadline)
+                                        .foregroundColor(purityColor(item.purity))
+                                }
+                                Text("\(item.country) · \(item.isp) · \(item.asn)")
+                                    .font(.footnote).foregroundColor(.secondary)
+                            }
+                        }
                     }
                 }
 
