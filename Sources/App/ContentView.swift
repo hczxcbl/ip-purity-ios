@@ -146,7 +146,6 @@ struct ContentView: View {
             ScrollView {
                 VStack(spacing: 18) {
                     header
-                    localCard
                     if let result = vm.checkResult { resultCard(result) }
                     if vm.speedResult != nil || vm.isTesting || showWebSpeed || !webSpeedResult.isEmpty {
                         speedCard(vm.speedResult)
