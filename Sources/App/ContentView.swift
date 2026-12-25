@@ -300,12 +300,14 @@ struct ContentView: View {
             webSpeedResult = "测速网节点不可用，启用第二方案：国内镜像测速中…"
             let fallback = await SpeedService.mirrorFallback { name, liveMbps in
                 Task { @MainActor in
-                    webSpeedResult = String(format: "第二方案测速中 · %@ · 下载 %.1f Mbps", name, liveMbps)
+                    webSpeedResult = name == "Cloudflare 上传"
+                        ? String(format: "第二方案测速中 · Cloudflare 平台 · 上传 %.1f Mbps", liveMbps)
+                        : String(format: "第二方案测速中 · %@ · 下载 %.1f Mbps", name, liveMbps)
                 }
             }
             if let fallback = fallback {
-                webSpeedResult = String(format: "国内直连结果（第二方案 · %@）：下载 %.1f Mbps · 时延 %.0f ms",
-                                        fallback.name, fallback.download, fallback.latency)
+                webSpeedResult = String(format: "国内直连结果（第二方案 · %@，上传 Cloudflare）：下载 %.1f Mbps · 上传 %.1f Mbps · 时延 %.0f ms",
+                                        fallback.name, fallback.download, fallback.upload, fallback.latency)
             } else {
                 webSpeedResult = "国内直连测速失败：测速网与国内镜像均不可用"
             }

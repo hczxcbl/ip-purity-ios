@@ -325,8 +325,8 @@ enum SpeedService {
         )
     }
 
-    /// 第二方案：测速网节点不可用时，用国内镜像测下载/延迟（上传无公开源，不测）。
-    static func mirrorFallback(live: @escaping (String, Double) -> Void) async -> (name: String, download: Double, latency: Double)? {
+    /// 第二方案：测速网节点不可用时，用国内镜像测下载/延迟，上传走 Cloudflare 平台。
+    static func mirrorFallback(live: @escaping (String, Double) -> Void) async -> (name: String, download: Double, latency: Double, upload: Double)? {
         let mirrors: [(String, String)] = [
             ("南科大镜像（深圳）", "https://mirrors.sustech.edu.cn/debian-cd/current/amd64/iso-cd/debian-13.8.0-amd64-netinst.iso"),
             ("清华镜像（北京）", domesticDownURL),
@@ -338,7 +338,12 @@ enum SpeedService {
                 let (lat, mbps) = try await measureSource(url) { liveMbps in
                     live(name, liveMbps)
                 }
-                if mbps > 0 { return (name, mbps, lat) }
+                if mbps > 0 {
+                    let upload = (try? await measureUpload { liveMbps in
+                        live("Cloudflare 上传", liveMbps)
+                    }) ?? 0
+                    return (name, mbps, lat, upload)
+                }
             } catch {
                 continue
             }
