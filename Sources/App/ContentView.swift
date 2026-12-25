@@ -11,6 +11,7 @@ final class ViewModel: ObservableObject {
         localIPs = LocalIPService.addresses()
     }
     @Published var speedResult: SpeedResult?
+    @Published var liveExit: [String: Double] = [:]
     @Published var history: [HistoryItem] = HistoryStore.load()
     @Published var inputIP = ""
     @Published var isChecking = false
@@ -70,6 +71,7 @@ final class ViewModel: ObservableObject {
 
     func runSpeedTest() async {
         isTesting = true
+        liveExit = [:]
         errorText = nil
         do {
             statusText = "先检测当前线路…"
@@ -77,9 +79,11 @@ final class ViewModel: ObservableObject {
             let info = try await IPService.lookup(ip)
             checkResult = info
             let domestic = info.country.contains("China") || info.country.contains("CN") || info.country.contains("中国")
-            let result = try await SpeedService.run(domestic: domestic, country: info.country, isp: info.isp, region: info.country) { [weak self] text in
+            let result = try await SpeedService.run(domestic: domestic, country: info.country, isp: info.isp, region: info.country, progress: { [weak self] text in
                 Task { @MainActor in self?.statusText = text }
-            }
+            }, live: { [weak self] key, value in
+                Task { @MainActor in self?.liveExit[key] = value }
+            })
             speedResult = result
             addHistory(title: "测速",
                        detail: String(format: "下载 %.1f Mbps · 上传 %.1f Mbps · 延迟 %.0f ms",
@@ -322,6 +326,9 @@ struct ContentView: View {
                     if speedPhase != "测速完成" { ProgressView().tint(.cyan) }
                     Text(speedPhase).font(.subheadline).foregroundColor(.white.opacity(0.8))
                 }
+                if vm.isTesting && !vm.statusText.isEmpty {
+                    Text(vm.statusText).font(.footnote).foregroundColor(.cyan.opacity(0.85))
+                }
             }
             if let speed = speed {
                 Text(speed.serverLabel).font(.footnote).foregroundColor(.white.opacity(0.6))
@@ -335,16 +342,22 @@ struct ContentView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack(spacing: 12) {
-                metric("下载", speed.map { String(format: "%.1f", $0.downloadMbps) } ?? "-", "Mbps", "arrow.down.circle.fill", .cyan, webValue("下载"))
-                metric("上传", speed.map { String(format: "%.1f", $0.uploadMbps) } ?? "-", "Mbps", "arrow.up.circle.fill", .purple, webValue("上传"))
+                metric("下载", exitText(speed?.downloadMbps, "download"), "Mbps", "arrow.down.circle.fill", .cyan, webValue("下载"))
+                metric("上传", exitText(speed?.uploadMbps, "upload"), "Mbps", "arrow.up.circle.fill", .purple, webValue("上传"))
             }
             HStack(spacing: 12) {
-                metric("延迟", speed.map { String(format: "%.0f", $0.latencyMs) } ?? "-", "ms", "timer", .green, webValue("时延"))
-                metric("抖动", speed.map { String(format: "%.0f", $0.jitterMs) } ?? "-", "ms", "waveform.path", .orange, webValue("抖动"))
+                metric("延迟", exitText(speed?.latencyMs, "latency"), "ms", "timer", .green, webValue("时延"))
+                metric("抖动", exitText(speed?.jitterMs, "jitter"), "ms", "waveform.path", .orange, webValue("抖动"))
             }
             Text("白色为出口 IP 测速，青色为国内直连测速（测速网）")
                 .font(.caption2).foregroundColor(.white.opacity(0.4))
         }
+    }
+
+    private func exitText(_ final: Double?, _ key: String) -> String {
+        if let final = final { return String(format: key == "download" || key == "upload" ? "%.1f" : "%.0f", final) }
+        if let live = vm.liveExit[key] { return String(format: key == "download" || key == "upload" ? "%.1f" : "%.0f", live) }
+        return "-"
     }
 
     private func webValue(_ keyword: String) -> String? {

@@ -247,7 +247,7 @@ enum SpeedService {
 
     /// 按线路选测速服务器：国内直连用国内镜像测下载/延迟；
     /// 国外出口用 Cloudflare（经节点出口就近接入）。国内暂无公开上传测速源，上传仍走 Cloudflare 并标注。
-    static func run(domestic: Bool, country: String, isp: String, region: String, progress: @escaping (String) -> Void) async throws -> SpeedResult {
+    static func run(domestic: Bool, country: String, isp: String, region: String, progress: @escaping (String) -> Void, live: @escaping (String, Double) -> Void = { _, _ in }) async throws -> SpeedResult {
         var sourceLines: [String] = []
         let latency: Double
         let jitter: Double
@@ -277,12 +277,15 @@ enum SpeedService {
                     } else if url.contains("/speedtest/") {
                         (lat, mbps) = try await measureOoklaNode(url)
                     } else {
-                        (lat, mbps) = try await measureSource(url) { live in
-                            progress(String(format: "测速中：%@ %.1f Mbps", name, live))
+                        (lat, mbps) = try await measureSource(url) { liveMbps in
+                            progress(String(format: "测速中：%@ %.1f Mbps", name, liveMbps))
+                            live("download", liveMbps)
                         }
                     }
                     speeds.append(mbps)
                     latencies.append(lat)
+                    live("download", speeds.max() ?? mbps)
+                    live("latency", latencies.min() ?? lat)
                     sourceLines.append(String(format: "%@：下载 %.1f Mbps · 延迟 %.0f ms", name, mbps, lat))
                 } catch {
                     sourceLines.append("\(name)：测速失败（节点无响应，已自动换下一个）")
@@ -292,14 +295,22 @@ enum SpeedService {
             latency = latencies.min() ?? 0
             jitter = latencies.count > 1 ? (latencies.max()! - latencies.min()!) : 0
         } else {
-            progress("国外出口测延迟…")
+            progress("出口测速平台：Cloudflare（\(country) 出口就近）· 测延迟…")
             (latency, jitter) = try await measureLatency(domestic: false)
-            progress("出口就近服务器测下载…")
-            download = try await measureDownload()
+            live("latency", latency)
+            live("jitter", jitter)
+            progress("出口测速平台：Cloudflare（\(country) 出口就近）· 测下载…")
+            download = try await measureDownload { liveMbps in
+                live("download", liveMbps)
+                progress(String(format: "出口测速平台：Cloudflare · 下载 %.1f Mbps", liveMbps))
+            }
         }
 
-        progress("测上传…")
-        let upload = try await measureUpload()
+        progress(domestic ? "测上传（Cloudflare）…" : "出口测速平台：Cloudflare · 测上传…")
+        let upload = try await measureUpload { liveMbps in
+            live("upload", liveMbps)
+            progress(String(format: "上传 %.1f Mbps", liveMbps))
+        }
 
         return SpeedResult(
             downloadMbps: download,
@@ -337,6 +348,7 @@ enum SpeedService {
     /// 本省同运营商优先：内置运营商节点表（Ookla 国内节点已大量下架，剩余节点按省匹配），
     /// 广东电信另有省内专属测速服务器。匹配不到本省时用同运营商最近节点，再不够用镜像兜底。
     static func carrierNodes(carrier: String, region: String) async -> [(String, String)] {
+        // (运营商, 省份关键词, 节点名, 地址)
         let table: [(String, [String], String, String, Double, Double)] = [
             ("电信", ["Guangdong", "广东", "Guangzhou", "广州", "Shenzhen", "深圳"],
              "广东电信 · 广州（省内专属）", "https://gz.10000gd.tech:12348", 23.1, 113.3),
@@ -351,6 +363,7 @@ enum SpeedService {
             ("联通", ["Beijing", "北京"],
              "联通 · 北京", "https://beijing.unicomtest.com:8080/speedtest/", 39.9, 116.4)
         ]
+        // 用户省份坐标（省会近似），本省无节点时按距离选最近的同运营商节点
         let provinceCoords: [(String, Double, Double)] = [
             ("Guangdong", 23.1, 113.3), ("广东", 23.1, 113.3),
             ("Jiangsu", 32.0, 118.8), ("江苏", 32.0, 118.8),
@@ -388,6 +401,7 @@ enum SpeedService {
             .filter { entry in !entry.1.contains { region.contains($0) } }
             .sorted { distance($0) < distance($1) }
         var results = (inProvince + others).map { ($0.2, $0.3) }
+        // 不足 3 个用国内镜像补齐（华为云镜像实测易超时，改用南大镜像）
         let mirrors: [(String, String)] = [
             ("南科大镜像（深圳）", "https://mirrors.sustech.edu.cn/debian-cd/current/amd64/iso-cd/debian-13.8.0-amd64-netinst.iso"),
             ("清华镜像（北京）", domesticDownURL),
@@ -398,6 +412,8 @@ enum SpeedService {
         return results
     }
 
+
+    /// 拉取测速网节点表，挑同运营商节点：本省优先，其余按距离从近到远。
     static func speedtestCNNodes(carrier: String, region: String) async -> [(String, String)] {
         let urls = [
             "https://cdn.jsdelivr.net/gh/spiritLHLS/speedtest.cn-CN-ID@main/CN.csv",
@@ -412,6 +428,7 @@ enum SpeedService {
             }
         }
         guard let csv else { return [] }
+        // 用户省份坐标（省会近似）
         let provinceCoords: [(String, Double, Double)] = [
             ("Guangdong", 23.1, 113.3), ("广东", 23.1, 113.3),
             ("Jiangsu", 32.0, 118.8), ("江苏", 32.0, 118.8),
@@ -458,6 +475,7 @@ enum SpeedService {
             if $0.inProvince != $1.inProvince { return $0.inProvince }
             return $0.dist < $1.dist
         }
+        // 去掉同城重复节点
         var seen = Set<String>()
         var results: [(String, String)] = []
         for node in sorted where !seen.contains(node.name) {
@@ -468,6 +486,7 @@ enum SpeedService {
         return results
     }
 
+    /// 测速网节点：/hello 测延迟，/download 4 连接并行测下载。
     static func measureCNNode(_ downloadURL: String) async throws -> (Double, Double) {
         let pingURL = downloadURL.replacingOccurrences(of: "/download", with: "/hello")
         _ = try? await Network.get(pingURL)
@@ -493,6 +512,7 @@ enum SpeedService {
 
     /// 广东电信省内测速服务器：/shmfile/<MiB> 并行下载。
     static func measureGDTelecom(_ base: String) async throws -> (Double, Double) {
+        // HTTPS 连不上时退回 HTTP 端口（12347）
         var base = base
         if (try? await Network.get(base + "/shmfile/1")) == nil {
             base = "http://gz.10000gd.tech:12347"
@@ -541,6 +561,8 @@ enum SpeedService {
         return (latency, Double(totalBytes) * 8 / elapsed / 1_000_000)
     }
 
+
+    /// 实时速度计数：汇总各连接已下载字节，每 0.3 秒回调一次当前 Mbps。
     final class LiveCounter: @unchecked Sendable {
         private let lock = NSLock()
         private var total = 0
@@ -568,6 +590,7 @@ enum SpeedService {
         }
     }
 
+    /// 流式下载一段数据，边下边回调字节数，返回总字节。
     private static func streamRange(_ urlString: String, start: Int, length: Int,
                                     onBytes: @escaping (Int) -> Void) async throws -> Int {
         guard let url = URL(string: urlString) else { throw ServiceError.badURL }
@@ -621,7 +644,7 @@ enum SpeedService {
     }
 
     private static func measureSource(_ url: String, live: @escaping (Double) -> Void = { _ in }) async throws -> (Double, Double) {
-        _ = try? await getRange(url, start: 0, length: 1)
+        _ = try? await getRange(url, start: 0, length: 1)  // 预热，丢弃首次握手耗时
         let latStart = Date()
         _ = try await getRange(url, start: 0, length: 1)
         let latency = Date().timeIntervalSince(latStart) * 1000
@@ -673,7 +696,7 @@ enum SpeedService {
         return (median, jitter)
     }
 
-    private static func measureDownload() async throws -> Double {
+    private static func measureDownload(live: @escaping (Double) -> Void = { _ in }) async throws -> Double {
         let sizes = [1_000_000, 5_000_000, 10_000_000]
         var totalBytes = 0
         var totalTime: TimeInterval = 0
@@ -682,13 +705,14 @@ enum SpeedService {
             let data = try await Network.get(downURL + String(size))
             totalTime += Date().timeIntervalSince(start)
             totalBytes += data.count
+            if totalTime > 0 { live(Double(totalBytes) * 8 / totalTime / 1_000_000) }
             if totalTime > 12 { break }
         }
         guard totalTime > 0 else { return 0 }
         return Double(totalBytes) * 8 / totalTime / 1_000_000
     }
 
-    private static func measureUpload() async throws -> Double {
+    private static func measureUpload(live: @escaping (Double) -> Void = { _ in }) async throws -> Double {
         guard let url = URL(string: upURL) else { throw ServiceError.badURL }
         let sizes = [1_000_000, 2_000_000, 4_000_000]
         var totalBytes = 0
@@ -705,6 +729,7 @@ enum SpeedService {
                 throw ServiceError.badResponse("上传测速返回 HTTP \(http.statusCode)")
             }
             totalBytes += size
+            if totalTime > 0 { live(Double(totalBytes) * 8 / totalTime / 1_000_000) }
             if totalTime > 12 { break }
         }
         guard totalTime > 0 else { return 0 }
