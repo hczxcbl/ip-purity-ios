@@ -36,7 +36,8 @@ struct ScoreItem: Identifiable {
     let delta: Int
 }
 
-struct IPCheckResult {
+struct IPCheckResult: Identifiable {
+    let id = UUID()
     let ip: String
     let classification: String      // 住宅宽带 / 机房 / 移动网络 / 未知
     let purity: Int                 // 0-100，透明估算
