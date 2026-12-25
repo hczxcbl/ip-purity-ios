@@ -58,6 +58,7 @@ struct SpeedResult {
     let latencyMs: Double
     let jitterMs: Double
     let serverLabel: String
+    let sourceLines: [String]
     let testedAt: Date
 }
 
