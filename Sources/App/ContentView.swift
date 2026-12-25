@@ -214,8 +214,8 @@ struct ContentView: View {
     }
 
     private func purityColor(_ purity: Int) -> Color {
-        if purity >= 80 { return .green
-        if purity >= 50 { return .orange
+        if purity >= 80 { return .green }
+        if purity >= 50 { return .orange }
         return .red
     }
 }
