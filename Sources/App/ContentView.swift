@@ -113,7 +113,7 @@ final class ViewModel: ObservableObject {
 struct ContentView: View {
     @StateObject private var vm = ViewModel()
     @State private var showWebSpeed = false
-    @State private var webSpeedResult = ""
+    @State private var webSpeedResult = 
 
     private let bgGradient = LinearGradient(
         colors: [Color(red: 0.03, green: 0.05, blue: 0.13),
@@ -127,19 +127,17 @@ struct ContentView: View {
 
     var body: some View {
         ZStack {
+            if showWebSpeed {
+                SpeedWebView(result: $webSpeedResult)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .allowsHitTesting(false)
+            }
             bgGradient.ignoresSafeArea()
             Circle().fill(Color.cyan.opacity(0.18)).frame(width: 320, height: 320)
                 .blur(radius: 90).offset(x: 140, y: -320)
             Circle().fill(Color.purple.opacity(0.16)).frame(width: 280, height: 280)
                 .blur(radius: 90).offset(x: -150, y: 360)
 
-            if showWebSpeed {
-                SpeedWebView(result: $webSpeedResult)
-                    .frame(width: 390, height: 700)
-                    .opacity(0.01)
-                    .offset(x: -1000, y: -1000)
-                    .allowsHitTesting(false)
-            }
             ScrollView {
                 VStack(spacing: 18) {
                     header
@@ -155,7 +153,7 @@ struct ContentView: View {
         }
         .preferredColorScheme(.dark)
         .onChange(of: webSpeedResult) { newValue in
-            if newValue.hasPrefix("测速网结果") { showWebSpeed = false }
+            if newValue.hasPrefix("测速网结果") || newValue.hasPrefix("测速网测速失败") { showWebSpeed = false }
         }
         .task {
             vm.refreshLocalIPs()
@@ -366,8 +364,9 @@ struct ContentView: View {
             }
             .disabled(vm.isTesting)
             .opacity(vm.isTesting ? 0.6 : 1)
+
             Button {
-                webSpeedResult = ""
+                webSpeedResult = "测速中 · 正在连接测速网节点…"
                 showWebSpeed = true
             } label: {
                 Label("测速网测速（自动）", systemImage: "globe")
@@ -474,10 +473,10 @@ struct ContentView: View {
     }
 }
 
-// MARK: - 测速网网页自动测速（App 内打开网站，自动点测速并回传结果）
+
+// MARK: - 测速网网页自动测速（App 内隐藏打开移动版网站，自动点测速并回传节点与实时速度）
 struct SpeedWebView: UIViewRepresentable {
     @Binding var result: String
-    @Environment(\.dismiss) private var dismiss
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -487,7 +486,7 @@ struct SpeedWebView: UIViewRepresentable {
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
         webView.navigationDelegate = context.coordinator
-        if let url = URL(string: "https://www.speedtest.cn/") {
+        if let url = URL(string: "https://m.speedtest.cn/") {
             webView.load(URLRequest(url: url))
         }
         return webView
@@ -497,39 +496,40 @@ struct SpeedWebView: UIViewRepresentable {
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         var parent: SpeedWebView
-        var clicked = false
+        var startedAt = Date()
+        var finished = false
         init(_ parent: SpeedWebView) { self.parent = parent }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            startedAt = Date()
+            // 关弹窗（安装APP广告/引导提示）→ 点大圆测速按钮（class 已实测）→ 每 0.5 秒回传页面文字
             let js = """
             (function(){
               if (window.__autoSpeed) return;
               window.__autoSpeed = true;
-              var tries = 0;
+              var clicks = 0;
               var timer = setInterval(function(){
-                tries++;
-                if (tries <= 12) {
-                var els = Array.prototype.slice.call(document.querySelectorAll('button, a, div, span'));
-                var candidates = els.filter(function(el){
+                var els = Array.prototype.slice.call(document.querySelectorAll('button, a, div, span, i'));
+                els.forEach(function(el){
                   var t = (el.innerText || '').trim();
-                  return t === '测速' || t === '开始测速' || t === '重新测速';
+                  if (t === '我知道了' || t === '关闭' || t === '跳过' || t === '取消' || t === '暂不安装' || t === '以后再说') {
+                    if (el.click) el.click();
+                  }
                 });
-                candidates.sort(function(a,b){
-                  var ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
-                  return (rb.width*rb.height) - (ra.width*ra.height);
+                var closers = document.querySelectorAll('[class*="close"], [class*="Close"]');
+                Array.prototype.forEach.call(closers, function(el){
+                  var r = el.getBoundingClientRect();
+                  if (r.width > 0 && r.width < 80 && r.height > 0 && r.height < 80 && el.click) el.click();
                 });
-                if (candidates.length > 0) {
-                  var el = candidates[0];
-                  ['touchstart','touchend','mousedown','mouseup','click'].forEach(function(type){
-                    el.dispatchEvent(new Event(type, {bubbles:true, cancelable:true}));
-                  });
-                  if (el.click) el.click();
-                }
-                }
                 var text = document.body ? document.body.innerText : '';
+                var started = text.indexOf('正在连接测速节点') >= 0 || text.indexOf('下载 / Mbps') >= 0 || text.indexOf('下载/Mbps') >= 0;
+                if (!started && clicks < 4) {
+                  var btn = document.querySelector('.start-speed-circle') || document.querySelector('.start-circle');
+                  if (btn) { clicks++; if (btn.click) btn.click(); }
+                }
                 window.webkit.messageHandlers.speedResult.postMessage(text);
-                if (tries > 90) clearInterval(timer);
-              }, 1000);
+              }, 500);
+              setTimeout(function(){ clearInterval(timer); }, 120000);
             })();
             """
             webView.evaluateJavaScript(js, completionHandler: nil)
@@ -537,79 +537,58 @@ struct SpeedWebView: UIViewRepresentable {
 
         func userContentController(_ userContentController: WKUserContentController,
                                    didReceive message: WKScriptMessage) {
-            guard let text = message.body as? String else { return }
-            func grab(_ keywords: [String], unit: String) -> String? {
-                for keyword in keywords {
-                    if let range = text.range(of: keyword) {
-                        let tail = String(text[range.upperBound...].prefix(40))
-                        let numbers = tail.components(separatedBy: CharacterSet(charactersIn: "0123456789.").inverted)
-                            .filter { !$0.isEmpty && $0 != "." }
-                        if let first = numbers.first, let value = Double(first), value > 0 {
-                            return "\(keyword) \(first) \(unit)"
-                        }
-                    }
-                }
-                return nil
-            }
-            var parts: [String] = []
-            if let regex = try? NSRegularExpression(pattern: "([0-9]+([.][0-9]+)?)[ ]*Mbps") {
-                let nsText = text as NSString
-                let matches = regex.matches(in: text, range: NSRange(location: 0, length: nsText.length))
-                for (index, match) in matches.prefix(2).enumerated() {
-                    let value = nsText.substring(with: match.range(at: 1))
-                    if let number = Double(value), number > 0 {
-                        parts.append(index == 0 ? "下载 \(value) Mbps" : "上传 \(value) Mbps")
-                    }
-                }
-            }
-            if parts.isEmpty, let down = grab(["下载", "下行"], unit: "Mbps") { parts.append(down) }
-            if parts.count < 2, let up = grab(["上传", "上行"], unit: "Mbps") { parts.append(up) }
-            if let ping = grab(["延迟", "Ping", "ping"], unit: "ms") { parts.append(ping) }
-            var node = ""
-            if let regex = try? NSRegularExpression(pattern: "[一-龥]{2,6}(移动|电信|联通)") {
-                let nsText = text as NSString
-                if let match = regex.firstMatch(in: text, range: NSRange(location: 0, length: nsText.length)) {
-                    node = nsText.substring(with: match.range)
-                }
-            }
-            if parts.count >= 3 {
-                parent.result = "测速网结果" + (node.isEmpty ? "" : "（\(node)）") + "：" + parts.joined(separator: " · ")
-            } else if !parts.isEmpty || !node.isEmpty {
-                parent.result = "测速中" + (node.isEmpty ? "" : " · 节点 \(node)") + (parts.isEmpty ? "" : " · " + parts.joined(separator: " · "))
-            }
-        }
-    }
-}
+            guard !finished, let text = message.body as? String else { return }
+            let lines = text.components(separatedBy: "\n")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
 
-struct SpeedWebSheet: View {
-    @Binding var result: String
-    @Environment(\.dismiss) private var dismiss
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("测速网自动测速中…").font(.headline)
-                Spacer()
-                Button("关闭") { dismiss() }
+            func capture(_ pattern: String) -> String? {
+                guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+                let ns = text as NSString
+                guard let m = regex.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)),
+                      m.numberOfRanges > 1 else { return nil }
+                return ns.substring(with: m.range(at: 1))
             }
-            .padding()
-            if !result.isEmpty {
-                Text(result).font(.subheadline).foregroundColor(.cyan)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal)
+
+            // 节点名：如「西安移动」，排除本机运营商「中国移动」
+            var node = ""
+            for line in lines {
+                let name = line.replacingOccurrences(of: ">", with: "").trimmingCharacters(in: .whitespaces)
+                if name.range(of: "^[\\u4e00-\\u9fa5]{2,8}(移动|电信|联通)$", options: .regularExpression) != nil,
+                   !name.hasPrefix("中国") {
+                    node = name
+                    break
+                }
             }
-            SpeedWebView(result: $result)
-                .frame(height: 1)
-                .opacity(0.01)
-            Spacer()
-            if result.isEmpty {
-                ProgressView()
-                Text("正在内部自动测速，请稍等…").foregroundColor(.secondary)
-                Spacer()
+
+            // 最终结果：下载 / Mbps 使用流量xxM 145.89
+            let downFinal = capture("下载\\s*/\\s*Mbps\\s*使用流量\\s*[0-9.]+M\\s*([0-9]+(\\.[0-9]+)?)")
+            let upFinal = capture("上传\\s*/\\s*Mbps\\s*使用流量\\s*[0-9.]+M\\s*([0-9]+(\\.[0-9]+)?)")
+            if let down = downFinal, let up = upFinal {
+                finished = true
+                var parts = ["下载 \(down) Mbps", "上传 \(up) Mbps"]
+                if let ping = capture("时延\\s*/\\s*ms\\s*([0-9]+)") {
+                    parts.append("时延 \(ping) ms")
+                }
+                parent.result = "测速网结果" + (node.isEmpty ? "" : "（\(node)）") + "：" + parts.joined(separator: " · ")
+                return
             }
-        }
-        .onChange(of: result) { newValue in
-            if newValue.hasPrefix("测速网结果") {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { dismiss() }
+
+            // 实时速度：中央大数字单独一行，下一行是 Mbps
+            var live: String?
+            for i in lines.indices where lines[i] == "Mbps" && i > 0 {
+                if Double(lines[i - 1]) != nil { live = lines[i - 1] }
+            }
+            let stage = downFinal == nil ? "下载" : "上传"
+            if let live = live, let value = Double(live), value > 0 {
+                parent.result = "测速中" + (node.isEmpty ? "" : " · 节点 \(node)") + " · \(stage) \(live) Mbps"
+            } else if !node.isEmpty {
+                parent.result = "测速中 · 节点 \(node) · 正在连接…"
+            }
+
+            if Date().timeIntervalSince(startedAt) > 100 {
+                finished = true
+                parent.result = "测速网测速失败：节点没连上，请再点一次"
             }
         }
     }
