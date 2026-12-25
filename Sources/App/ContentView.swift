@@ -341,6 +341,7 @@ struct ContentView: View {
     private func runSequencedSpeed() async {
         vm.speedResult = nil
         vm.liveExit = [:]
+        vm.errorText = nil
         webSpeedResult = ""
         speedPhase = "正在检测当前 IP…"
         await vm.checkCurrent()
@@ -488,7 +489,10 @@ struct ContentView: View {
             .opacity((vm.isTesting || showWebSpeed) ? 0.6 : 1)
 
             if let error = vm.errorText {
-                Text(error).foregroundColor(.red.opacity(0.9)).font(.footnote)
+                Text(error.contains("TLS") || error.contains("secure connection")
+                 ? "出口上传连接中断（TLS），已自动重试，仍失败可再测一次"
+                 : error)
+                .foregroundColor(.red.opacity(0.9)).font(.footnote)
             }
         }
     }

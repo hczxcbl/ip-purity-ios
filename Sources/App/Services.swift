@@ -767,10 +767,22 @@ enum SpeedService {
             request.httpMethod = "POST"
             request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
             let body = Data(repeating: 0, count: chunk)
-            let (_, response) = try await Network.session.upload(for: request, from: body)
-            if let http = response as? HTTPURLResponse, http.statusCode != 200 {
-                throw ServiceError.badResponse("上传测速返回 HTTP \(http.statusCode)")
+            var lastError: Error?
+            var uploaded = false
+            for _ in 0..<3 {
+                do {
+                    let (_, response) = try await Network.session.upload(for: request, from: body)
+                    if let http = response as? HTTPURLResponse, http.statusCode != 200 {
+                        throw ServiceError.badResponse("上传测速返回 HTTP \(http.statusCode)")
+                    }
+                    uploaded = true
+                    break
+                } catch {
+                    lastError = error
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                }
             }
+            if !uploaded, let lastError = lastError { throw lastError }
             totalBytes += chunk
             let elapsed = Date().timeIntervalSince(start)
             if elapsed > 0 { live(Double(totalBytes) * 8 / elapsed / 1_000_000) }
