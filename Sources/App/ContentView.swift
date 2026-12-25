@@ -121,6 +121,7 @@ struct ContentView: View {
     @State private var speedPhase = ""
     @State private var showLocalIP = false
     @State private var showHistory = false
+    @State private var showDetail = false
 
     private let bgGradient = LinearGradient(
         colors: [Color(red: 0.03, green: 0.05, blue: 0.13),
@@ -278,6 +279,17 @@ struct ContentView: View {
                 Spacer()
             }
             Divider().background(Color.white.opacity(0.12))
+            Button {
+                withAnimation { showDetail.toggle() }
+            } label: {
+                HStack {
+                    Text("详细信息").font(.subheadline).foregroundColor(.white.opacity(0.7))
+                    Spacer()
+                    Image(systemName: showDetail ? "chevron.up" : "chevron.down")
+                        .foregroundColor(.cyan)
+                }
+            }
+            if showDetail {
             row("位置", result.country)
             row("运营商", result.isp)
             row("ASN", result.asn)
@@ -295,6 +307,7 @@ struct ContentView: View {
             }
             Text("纯净度为按公开信号透明估算，非付费风控库权威分。")
                 .font(.caption2).foregroundColor(.white.opacity(0.4))
+            }
         }
     }
 
