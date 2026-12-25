@@ -272,6 +272,8 @@ enum SpeedService {
                     let (lat, mbps): (Double, Double)
                     if url.contains("10000gd.tech") {
                         (lat, mbps) = try await measureGDTelecom(url)
+                    } else if url.hasSuffix("/download") {
+                        (lat, mbps) = try await measureCNNode(url)
                     } else if url.contains("/speedtest/") {
                         (lat, mbps) = try await measureOoklaNode(url)
                     } else {
@@ -386,17 +388,109 @@ enum SpeedService {
             .filter { entry in !entry.1.contains { region.contains($0) } }
             .sorted { distance($0) < distance($1) }
         var results = (inProvince + others).map { ($0.2, $0.3) }
-        if carrier != "电信" && (region.contains("Guangdong") || region.contains("广东")) {
-            results.insert(("广东电信 · 广州", "https://gz.10000gd.tech:12348"), at: 0)
-        }
         let mirrors: [(String, String)] = [
             ("南科大镜像（深圳）", "https://mirrors.sustech.edu.cn/debian-cd/current/amd64/iso-cd/debian-13.8.0-amd64-netinst.iso"),
             ("清华镜像（北京）", domesticDownURL),
             ("南大镜像（南京）", "https://mirrors.nju.edu.cn/debian-cd/current/amd64/iso-cd/debian-13.8.0-amd64-netinst.iso"),
             ("北外镜像（北京）", "https://mirrors.bfsu.edu.cn/debian-cd/current/amd64/iso-cd/debian-13.8.0-amd64-netinst.iso")
         ]
+        let cnNodes = await speedtestCNNodes(carrier: carrier, region: region)
+        results.append(contentsOf: cnNodes)
         results.append(contentsOf: mirrors)
         return results
+    }
+
+    static func speedtestCNNodes(carrier: String, region: String) async -> [(String, String)] {
+        let urls = [
+            "https://cdn.jsdelivr.net/gh/spiritLHLS/speedtest.cn-CN-ID@main/CN.csv",
+            "https://raw.githubusercontent.com/spiritLHLS/speedtest.cn-CN-ID/main/CN.csv"
+        ]
+        var csv: String?
+        for url in urls {
+            if let data = try? await Network.get(url),
+               let text = String(data: data, encoding: .utf8), text.contains("downloadUrl") {
+                csv = text
+                break
+            }
+        }
+        guard let csv else { return [] }
+        let provinceCoords: [(String, Double, Double)] = [
+            ("Guangdong", 23.1, 113.3), ("广东", 23.1, 113.3),
+            ("Jiangsu", 32.0, 118.8), ("江苏", 32.0, 118.8),
+            ("Zhejiang", 30.3, 120.2), ("浙江", 30.3, 120.2),
+            ("Shanghai", 31.2, 121.5), ("上海", 31.2, 121.5),
+            ("Beijing", 39.9, 116.4), ("北京", 39.9, 116.4),
+            ("Fujian", 26.1, 119.3), ("福建", 26.1, 119.3),
+            ("Hunan", 28.2, 112.9), ("湖南", 28.2, 112.9),
+            ("Hubei", 30.6, 114.3), ("湖北", 30.6, 114.3),
+            ("Sichuan", 30.7, 104.1), ("四川", 30.7, 104.1),
+            ("Shandong", 36.7, 117.0), ("山东", 36.7, 117.0),
+            ("Henan", 34.8, 113.7), ("河南", 34.8, 113.7),
+            ("Hebei", 38.0, 114.5), ("河北", 38.0, 114.5),
+            ("Anhui", 31.9, 117.3), ("安徽", 31.9, 117.3),
+            ("Jiangxi", 28.7, 115.9), ("江西", 28.7, 115.9),
+            ("Guangxi", 22.8, 108.3), ("广西", 22.8, 108.3),
+            ("Yunnan", 25.0, 102.7), ("云南", 25.0, 102.7),
+            ("Shaanxi", 34.3, 108.9), ("陕西", 34.3, 108.9),
+            ("Liaoning", 41.8, 123.4), ("辽宁", 41.8, 123.4),
+            ("Tianjin", 39.1, 117.2), ("天津", 39.1, 117.2),
+            ("Chongqing", 29.6, 106.5), ("重庆", 29.6, 106.5)
+        ]
+        let userCoord = provinceCoords.first { region.contains($0.0) }
+        let userProvince = provinceCoords.first { region.contains($0.0) }?.0 ?? ""
+        struct Node { let name: String; let url: String; let inProvince: Bool; let dist: Double }
+        var nodes: [Node] = []
+        for line in csv.split(separator: "\n").dropFirst() {
+            let cols = line.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+            guard cols.count >= 21, cols[10] == carrier else { continue }
+            let province = cols[7], city = cols[8]
+            let lon = Double(cols[11]) ?? 0, lat = Double(cols[12]) ?? 0
+            let download = cols[20]
+            guard download.hasPrefix("http") else { continue }
+            var dist = 0.0
+            if let user = userCoord {
+                let dLat = lat - user.1, dLon = lon - user.2
+                dist = dLat * dLat + dLon * dLon
+            }
+            let inProvince = !userProvince.isEmpty && (province == userProvince || region.contains(province))
+            nodes.append(Node(name: "\(carrier) · \(province)\(city)（测速网节点）",
+                              url: download, inProvince: inProvince, dist: dist))
+        }
+        let sorted = nodes.sorted {
+            if $0.inProvince != $1.inProvince { return $0.inProvince }
+            return $0.dist < $1.dist
+        }
+        var seen = Set<String>()
+        var results: [(String, String)] = []
+        for node in sorted where !seen.contains(node.name) {
+            seen.insert(node.name)
+            results.append((node.name, node.url))
+            if results.count >= 6 { break }
+        }
+        return results
+    }
+
+    static func measureCNNode(_ downloadURL: String) async throws -> (Double, Double) {
+        let pingURL = downloadURL.replacingOccurrences(of: "/download", with: "/hello")
+        _ = try? await Network.get(pingURL)
+        let latStart = Date()
+        _ = try await Network.get(pingURL)
+        let latency = Date().timeIntervalSince(latStart) * 1000
+        let start = Date()
+        let totalBytes = try await withThrowingTaskGroup(of: Int.self) { group in
+            for _ in 0..<4 {
+                group.addTask {
+                    let data = try await Network.get(downloadURL)
+                    return data.count
+                }
+            }
+            var sum = 0
+            for try await count in group { sum += count }
+            return sum
+        }
+        let elapsed = Date().timeIntervalSince(start)
+        guard elapsed > 0, totalBytes > 0 else { return (latency, 0) }
+        return (latency, Double(totalBytes) * 8 / elapsed / 1_000_000)
     }
 
     /// 广东电信省内测速服务器：/shmfile/<MiB> 并行下载。
