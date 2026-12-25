@@ -293,6 +293,7 @@ struct ContentView: View {
     }
 
     private func runSequencedSpeed() async {
+        webSpeedResult = "正在检测当前 IP…"
         if vm.checkResult == nil {
             await vm.checkCurrent()
         }
