@@ -738,19 +738,32 @@ enum SpeedService {
     }
 
     private static func measureDownload(live: @escaping (Double) -> Void = { _ in }) async throws -> Double {
-        // 流式下载，边下边实时回调速度（每 0.3 秒），不等整段下完
-        let sizes = [5_000_000, 10_000_000, 25_000_000]
+        // 1MB 小块连续下载，每块完成实时回调速度；单块失败重试 3 次
+        let chunk = 1_000_000
         let start = Date()
-        let counter = LiveCounter(start: start, live: live)
         var totalBytes = 0
-        for size in sizes {
-            totalBytes += try await streamDownload(downURL + String(size)) { bytes in
-                counter.add(bytes)
+        while Date().timeIntervalSince(start) < 10 && totalBytes < 20_000_000 {
+            var data: Data?
+            var lastError: Error?
+            for _ in 0..<3 {
+                do {
+                    data = try await Network.get(downURL + String(chunk))
+                    break
+                } catch {
+                    lastError = error
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                }
             }
-            if Date().timeIntervalSince(start) > 10 { break }
+            guard let data = data else {
+                if totalBytes > 0 { break }
+                throw lastError ?? ServiceError.badResponse("下载测速失败")
+            }
+            totalBytes += data.count
+            let elapsed = Date().timeIntervalSince(start)
+            if elapsed > 0 { live(Double(totalBytes) * 8 / elapsed / 1_000_000) }
         }
         let elapsed = Date().timeIntervalSince(start)
-        guard elapsed > 0 else { return 0 }
+        guard elapsed > 0, totalBytes > 0 else { return 0 }
         let mbps = Double(totalBytes) * 8 / elapsed / 1_000_000
         live(mbps)
         return mbps
@@ -759,7 +772,7 @@ enum SpeedService {
     private static func measureUpload(live: @escaping (Double) -> Void = { _ in }) async throws -> Double {
         guard let url = URL(string: upURL) else { throw ServiceError.badURL }
         // 小块连续上传，每块完成就实时回调速度
-        let chunk = 256_000
+        let chunk = 1_000_000
         let start = Date()
         var totalBytes = 0
         while Date().timeIntervalSince(start) < 8 {
