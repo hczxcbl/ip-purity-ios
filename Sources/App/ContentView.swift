@@ -639,7 +639,7 @@ struct SpeedWebView: UIViewRepresentable {
                 if let jitter = capture("抖动\\s*/\\s*ms\\s*([0-9]+(\\.[0-9]+)?)") {
                     parts.append("抖动 \(jitter) ms")
                 }
-                parent.result = "测速网结果" + (node.isEmpty ? "" : "（\(node)）") + "：" + parts.joined(separator: " · ")
+                parent.result = "国内直连结果（测速网" + (node.isEmpty ? "）" : " · \(node)）") + "：" + parts.joined(separator: " · ")
                 return
             }
 
