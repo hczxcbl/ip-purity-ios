@@ -266,7 +266,7 @@ enum SpeedService {
             }
             var speeds: [Double] = []
             var latencies: [Double] = []
-            for (name, url) in nodes.prefix(3) {
+            for (name, url) in nodes where speeds.count < 3 {
                 progress("测速中：\(name)…")
                 do {
                     let (lat, mbps): (Double, Double)
@@ -281,7 +281,7 @@ enum SpeedService {
                     latencies.append(lat)
                     sourceLines.append(String(format: "%@：下载 %.1f Mbps · 延迟 %.0f ms", name, mbps, lat))
                 } catch {
-                    sourceLines.append("\(name)：测速失败")
+                    sourceLines.append("\(name)：测速失败（节点无响应，已自动换下一个）")
                 }
             }
             download = speeds.max() ?? 0
@@ -391,14 +391,13 @@ enum SpeedService {
             ("南大镜像（南京）", "https://mirrors.nju.edu.cn/debian-cd/current/amd64/iso-cd/debian-13.8.0-amd64-netinst.iso"),
             ("北外镜像（北京）", "https://mirrors.bfsu.edu.cn/debian-cd/current/amd64/iso-cd/debian-13.8.0-amd64-netinst.iso")
         ]
-        for mirror in mirrors where results.count < 3 {
-            results.append(mirror)
-        }
-        return Array(results.prefix(3))
+        results.append(contentsOf: mirrors)
+        return results
     }
 
     /// 广东电信省内测速服务器：/shmfile/<MiB> 并行下载。
     static func measureGDTelecom(_ base: String) async throws -> (Double, Double) {
+        _ = try? await Network.get(base + "/shmfile/1")
         let latStart = Date()
         _ = try await Network.get(base + "/shmfile/1")
         let latency = Date().timeIntervalSince(latStart) * 1000
@@ -421,6 +420,7 @@ enum SpeedService {
 
     /// Ookla 节点测速：latency.txt 测延迟，4 连接并行下 random 文件测下载。
     static func measureOoklaNode(_ base: String) async throws -> (Double, Double) {
+        _ = try? await Network.get(base + "latency.txt")
         let latStart = Date()
         _ = try await Network.get(base + "latency.txt")
         let latency = Date().timeIntervalSince(latStart) * 1000
@@ -442,6 +442,7 @@ enum SpeedService {
     }
 
     private static func measureSource(_ url: String) async throws -> (Double, Double) {
+        _ = try? await getRange(url, start: 0, length: 1)
         let latStart = Date()
         _ = try await getRange(url, start: 0, length: 1)
         let latency = Date().timeIntervalSince(latStart) * 1000
