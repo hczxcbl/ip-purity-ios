@@ -1,0 +1,247 @@
+import Foundation
+
+enum ServiceError: LocalizedError {
+    case badURL
+    case badResponse(String)
+    case invalidIP
+
+    var errorDescription: String? {
+        switch self {
+        case .badURL: return "接口地址错误"
+        case .badResponse(let message): return message
+        case .invalidIP: return "IP 格式不对，请输入如 8.8.8.8"
+        }
+    }
+}
+
+enum Network {
+    static let session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 30
+        config.timeoutIntervalForResource = 60
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: config)
+    }()
+
+    static func get(_ urlString: String) async throws -> Data {
+        guard let url = URL(string: urlString) else { throw ServiceError.badURL }
+        var request = URLRequest(url: url)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        let (data, response) = try await session.data(for: request)
+        if let http = response as? HTTPURLResponse, http.statusCode != 200 {
+            throw ServiceError.badResponse("接口返回 HTTP \(http.statusCode)")
+        }
+        return data
+    }
+}
+
+enum IPService {
+    /// 当前出口 IPv4（api.ipify.org，HTTPS，已实测）。
+    static func currentIP() async throws -> String {
+        struct Ipify: Decodable { let ip: String }
+        let data = try await Network.get("https://api.ipify.org?format=json")
+        return try JSONDecoder().decode(Ipify.self, from: data).ip
+    }
+
+    /// 查询任意 IP（ipwho.is，HTTPS，已实测 hosting/isp 区分）。
+    static func lookup(_ ip: String) async throws -> IPCheckResult {
+        let trimmed = ip.trimmingCharacters(in: .whitespacesAndNewlines)
+        let allowed = CharacterSet(charactersIn: "0123456789abcdefABCDEF.:")
+        guard !trimmed.isEmpty,
+              trimmed.unicodeScalars.allSatisfy({ allowed.contains($0) }) else {
+            throw ServiceError.invalidIP
+        }
+        let data = try await Network.get("https://ipwho.is/\(trimmed)")
+        let decoded = try JSONDecoder().decode(IPWhoResponse.self, from: data)
+        guard decoded.success else {
+            throw ServiceError.badResponse("查询失败，这个 IP 可能无效")
+        }
+        return evaluate(decoded)
+    }
+
+    /// 透明估算评分：基础 100 分，逐项加减并展示依据。
+    /// 这是按 ipwho.is 公开信号估算的分数，不是付费风控库的权威分。
+    static func evaluate(_ r: IPWhoResponse) -> IPCheckResult {
+        let connType = (r.connection?.type ?? "").lowercased()
+        let isp = r.connection?.isp ?? r.connection?.org ?? ""
+        let org = r.connection?.org ?? ""
+        let haystack = (isp + " " + org + " " + (r.connection?.domain ?? "")).lowercased()
+
+        let mobileKeywords = ["mobile", "wireless", "cellular", "docomo", "softbank mobile", "kddi mobile", "rakuten mobile"]
+        let hostingKeywords = ["hosting", "cloud", "datacenter", "data center", "server", "vps", "vpn", "proxy"]
+        let isMobileKeyword = mobileKeywords.contains { haystack.contains($0) }
+        let isHostingKeyword = hostingKeywords.contains { haystack.contains($0) }
+
+        var items: [ScoreItem] = []
+        var score = 100
+        func deduct(_ label: String, _ points: Int) {
+            score -= points
+            items.append(ScoreItem(label: label, delta: -points))
+        }
+
+        let classification: String
+        let isHosting: String
+        var isProxy = "未知"
+        var isMobile = "否"
+
+        switch connType {
+        case "hosting":
+            classification = "机房"
+            isHosting = "是"
+            deduct("连接类型为 hosting（机房/托管）", 70)
+        case "isp":
+            if isMobileKeyword {
+                classification = "移动网络"
+                isMobile = "是"
+                deduct("运营商带移动网络特征", 5)
+            } else {
+                classification = "住宅宽带"
+                items.append(ScoreItem(label: "连接类型为 isp（住宅宽带）", delta: 0))
+            }
+            isHosting = "否"
+        case "business":
+            classification = "机房"
+            isHosting = "是"
+            deduct("连接类型为 business（商业线路）", 40)
+        case "education", "government":
+            classification = "机房"
+            isHosting = "是"
+            deduct("连接类型为 \(connType)（机构网络）", 30)
+        default:
+            classification = isMobileKeyword ? "移动网络" : "未知"
+            isHosting = "未知"
+            if isMobileKeyword { isMobile = "是" }
+            deduct("连接类型未知（\(connType.isEmpty ? "无数据" : connType)）", 25)
+        }
+
+        if isHostingKeyword && connType != "hosting" {
+            deduct("运营商名称带机房/云/VPN 特征", 15)
+            isProxy = "疑似"
+        }
+        if haystack.contains("vpn") || haystack.contains("proxy") {
+            isProxy = "疑似"
+        }
+        if r.connection?.asn == nil || isp.isEmpty {
+            deduct("缺少 ASN/运营商信息", 10)
+        }
+        if classification == "住宅宽带" {
+            isProxy = "否（公开信号未标记）"
+        }
+
+        let purity = min(99, max(5, score))
+        let locationParts = [r.country, r.region, r.city].compactMap { $0 }.filter { !$0.isEmpty }
+
+        return IPCheckResult(
+            ip: r.ip,
+            classification: classification,
+            purity: purity,
+            scoreItems: items,
+            country: locationParts.joined(separator: " / "),
+            city: r.city ?? "-",
+            isp: isp.isEmpty ? "-" : isp,
+            asn: r.connection?.asn.map { "AS\($0)" } ?? "-",
+            isHosting: isHosting,
+            isProxy: isProxy,
+            isMobile: isMobile,
+            checkedAt: Date()
+        )
+    }
+}
+
+enum SpeedService {
+    // Cloudflare 测速端点（已用 curl 实测：__down 返回指定字节，__up POST 返回 200）。
+    private static let downURL = "https://speed.cloudflare.com/__down?bytes="
+    private static let upURL = "https://speed.cloudflare.com/__up"
+
+    static func run(progress: @escaping (String) -> Void) async throws -> SpeedResult {
+        progress("测延迟…")
+        let (latency, jitter) = try await measureLatency()
+
+        progress("测下载…")
+        let download = try await measureDownload()
+
+        progress("测上传…")
+        let upload = try await measureUpload()
+
+        return SpeedResult(
+            downloadMbps: download,
+            uploadMbps: upload,
+            latencyMs: latency,
+            jitterMs: jitter,
+            testedAt: Date()
+        )
+    }
+
+    private static func measureLatency() async throws -> (Double, Double) {
+        var samples: [Double] = []
+        for _ in 0..<5 {
+            let start = Date()
+            _ = try await Network.get(downURL + "0")
+            samples.append(Date().timeIntervalSince(start) * 1000)
+        }
+        let sorted = samples.sorted()
+        let median = sorted[sorted.count / 2]
+        var diffs: [Double] = []
+        for i in 1..<samples.count {
+            diffs.append(abs(samples[i] - samples[i - 1]))
+        }
+        let jitter = diffs.isEmpty ? 0 : diffs.reduce(0, +) / Double(diffs.count)
+        return (median, jitter)
+    }
+
+    private static func measureDownload() async throws -> Double {
+        let sizes = [1_000_000, 5_000_000, 10_000_000]
+        var totalBytes = 0
+        var totalTime: TimeInterval = 0
+        for size in sizes {
+            let start = Date()
+            let data = try await Network.get(downURL + String(size))
+            totalTime += Date().timeIntervalSince(start)
+            totalBytes += data.count
+            if totalTime > 12 { break }
+        }
+        guard totalTime > 0 else { return 0 }
+        return Double(totalBytes) * 8 / totalTime / 1_000_000
+    }
+
+    private static func measureUpload() async throws -> Double {
+        guard let url = URL(string: upURL) else { throw ServiceError.badURL }
+        let sizes = [1_000_000, 2_000_000, 4_000_000]
+        var totalBytes = 0
+        var totalTime: TimeInterval = 0
+        for size in sizes {
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+            let body = Data(repeating: 0, count: size)
+            let start = Date()
+            let (_, response) = try await Network.session.upload(for: request, from: body)
+            totalTime += Date().timeIntervalSince(start)
+            if let http = response as? HTTPURLResponse, http.statusCode != 200 {
+                throw ServiceError.badResponse("上传测速返回 HTTP \(http.statusCode)")
+            }
+            totalBytes += size
+            if totalTime > 12 { break }
+        }
+        guard totalTime > 0 else { return 0 }
+        return Double(totalBytes) * 8 / totalTime / 1_000_000
+    }
+}
+
+enum HistoryStore {
+    private static let key = "historyItems"
+
+    static func load() -> [HistoryItem] {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let items = try? JSONDecoder().decode([HistoryItem].self, from: data) else {
+            return []
+        }
+        return items
+    }
+
+    static func save(_ items: [HistoryItem]) {
+        if let data = try? JSONEncoder().encode(items) {
+            UserDefaults.standard.set(data, forKey: key)
+        }
+    }
+}
