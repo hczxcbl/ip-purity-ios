@@ -147,9 +147,7 @@ struct ContentView: View {
                 VStack(spacing: 18) {
                     header
                     if let result = vm.checkResult { resultCard(result) }
-                    if vm.speedResult != nil || vm.isTesting || showWebSpeed || !webSpeedResult.isEmpty {
-                        speedCard(vm.speedResult)
-                    }
+                    speedCard(vm.speedResult)
                     actionCard
                     if vm.batchResults.count > 1 { batchCard }
                     if !vm.history.isEmpty { historyCard }
