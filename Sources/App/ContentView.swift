@@ -507,12 +507,15 @@ struct SpeedWebView: UIViewRepresentable {
             (function(){
               if (window.__autoSpeed) return;
               window.__autoSpeed = true;
-              var clicks = 0;
+              var tick = 0;
               var timer = setInterval(function(){
+                tick++;
+                var popup = false;
                 var els = Array.prototype.slice.call(document.querySelectorAll('button, a, div, span, i'));
                 els.forEach(function(el){
                   var t = (el.innerText || '').trim();
-                  if (t === '我知道了' || t === '关闭' || t === '跳过' || t === '取消' || t === '暂不安装' || t === '以后再说') {
+                  if (t === '我知道了' || t === '暂不安装' || t === '以后再说') {
+                    popup = true;
                     if (el.click) el.click();
                   }
                 });
@@ -523,13 +526,24 @@ struct SpeedWebView: UIViewRepresentable {
                 });
                 var text = document.body ? document.body.innerText : '';
                 var started = text.indexOf('正在连接测速节点') >= 0 || text.indexOf('下载 / Mbps') >= 0 || text.indexOf('下载/Mbps') >= 0;
-                if (!started && clicks < 4) {
+                // 每 2 秒点一次测速大圆，直到真正开始（最多点约 60 秒）
+                if (!started && !popup && tick % 4 === 0) {
                   var btn = document.querySelector('.start-speed-circle') || document.querySelector('.start-circle');
-                  if (btn) { clicks++; if (btn.click) btn.click(); }
+                  if (btn) {
+                    var r = btn.getBoundingClientRect();
+                    var cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+                    ['touchstart','touchend','mousedown','mouseup','click'].forEach(function(type){
+                      var ev;
+                      try { ev = new MouseEvent(type, {bubbles:true, cancelable:true, clientX:cx, clientY:cy}); }
+                      catch(e) { ev = new Event(type, {bubbles:true, cancelable:true}); }
+                      btn.dispatchEvent(ev);
+                    });
+                    if (btn.click) btn.click();
+                  }
                 }
                 window.webkit.messageHandlers.speedResult.postMessage(text);
               }, 500);
-              setTimeout(function(){ clearInterval(timer); }, 120000);
+              setTimeout(function(){ clearInterval(timer); }, 150000);
             })();
             """
             webView.evaluateJavaScript(js, completionHandler: nil)
@@ -586,6 +600,11 @@ struct SpeedWebView: UIViewRepresentable {
                 parent.result = "测速中 · 节点 \(node) · 正在连接…"
             }
 
+            if text.contains("ip获取失败") || text.contains("IP获取失败") {
+                finished = true
+                parent.result = "测速网测速失败：测速网没识别到当前 IP，请关节点后重试"
+                return
+            }
             if Date().timeIntervalSince(startedAt) > 100 {
                 finished = true
                 parent.result = "测速网测速失败：节点没连上，请再点一次"
