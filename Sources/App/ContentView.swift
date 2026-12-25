@@ -295,6 +295,21 @@ struct ContentView: View {
             try? await Task.sleep(nanoseconds: 500_000_000)
             waited += 1
         }
+        // 第二方案：测速网节点不可用时，自动用国内镜像测，数值合并进国内直连方格
+        if webSpeedResult.hasPrefix("测速网测速失败") {
+            webSpeedResult = "测速网节点不可用，启用第二方案：国内镜像测速中…"
+            let fallback = await SpeedService.mirrorFallback { name, liveMbps in
+                Task { @MainActor in
+                    webSpeedResult = String(format: "第二方案测速中 · %@ · 下载 %.1f Mbps", name, liveMbps)
+                }
+            }
+            if let fallback = fallback {
+                webSpeedResult = String(format: "国内直连结果（第二方案 · %@）：下载 %.1f Mbps · 时延 %.0f ms",
+                                        fallback.name, fallback.download, fallback.latency)
+            } else {
+                webSpeedResult = "国内直连测速失败：测速网与国内镜像均不可用"
+            }
+        }
     }
 
     private func runSequencedSpeed() async {

@@ -325,6 +325,27 @@ enum SpeedService {
         )
     }
 
+    /// 第二方案：测速网节点不可用时，用国内镜像测下载/延迟（上传无公开源，不测）。
+    static func mirrorFallback(live: @escaping (String, Double) -> Void) async -> (name: String, download: Double, latency: Double)? {
+        let mirrors: [(String, String)] = [
+            ("南科大镜像（深圳）", "https://mirrors.sustech.edu.cn/debian-cd/current/amd64/iso-cd/debian-13.8.0-amd64-netinst.iso"),
+            ("清华镜像（北京）", domesticDownURL),
+            ("南大镜像（南京）", "https://mirrors.nju.edu.cn/debian-cd/current/amd64/iso-cd/debian-13.8.0-amd64-netinst.iso"),
+            ("北外镜像（北京）", "https://mirrors.bfsu.edu.cn/debian-cd/current/amd64/iso-cd/debian-13.8.0-amd64-netinst.iso")
+        ]
+        for (name, url) in mirrors {
+            do {
+                let (lat, mbps) = try await measureSource(url) { liveMbps in
+                    live(name, liveMbps)
+                }
+                if mbps > 0 { return (name, mbps, lat) }
+            } catch {
+                continue
+            }
+        }
+        return nil
+    }
+
     private static func getRange(_ urlString: String, start: Int, length: Int) async throws -> Data {
         guard let url = URL(string: urlString) else { throw ServiceError.badURL }
         var request = URLRequest(url: url)
