@@ -135,8 +135,10 @@ struct ContentView: View {
 
             if showWebSpeed {
                 SpeedWebView(result: $webSpeedResult)
-                    .frame(width: 1, height: 1)
+                    .frame(width: 390, height: 700)
                     .opacity(0.01)
+                    .offset(x: -1000, y: -1000)
+                    .allowsHitTesting(false)
             }
             ScrollView {
                 VStack(spacing: 18) {
@@ -506,6 +508,7 @@ struct SpeedWebView: UIViewRepresentable {
               var tries = 0;
               var timer = setInterval(function(){
                 tries++;
+                if (tries <= 12) {
                 var els = Array.prototype.slice.call(document.querySelectorAll('button, a, div, span'));
                 var candidates = els.filter(function(el){
                   var t = (el.innerText || '').trim();
@@ -521,6 +524,7 @@ struct SpeedWebView: UIViewRepresentable {
                     el.dispatchEvent(new Event(type, {bubbles:true, cancelable:true}));
                   });
                   if (el.click) el.click();
+                }
                 }
                 var text = document.body ? document.body.innerText : '';
                 window.webkit.messageHandlers.speedResult.postMessage(text);
@@ -548,15 +552,24 @@ struct SpeedWebView: UIViewRepresentable {
                 return nil
             }
             var parts: [String] = []
-            if let down = grab(["下载", "下行"], unit: "Mbps") { parts.append(down) }
-            if let up = grab(["上传", "上行"], unit: "Mbps") { parts.append(up) }
+            if let regex = try? NSRegularExpression(pattern: "([0-9]+([.][0-9]+)?)[ ]*Mbps") {
+                let nsText = text as NSString
+                let matches = regex.matches(in: text, range: NSRange(location: 0, length: nsText.length))
+                for (index, match) in matches.prefix(2).enumerated() {
+                    let value = nsText.substring(with: match.range(at: 1))
+                    if let number = Double(value), number > 0 {
+                        parts.append(index == 0 ? "下载 \(value) Mbps" : "上传 \(value) Mbps")
+                    }
+                }
+            }
+            if parts.isEmpty, let down = grab(["下载", "下行"], unit: "Mbps") { parts.append(down) }
+            if parts.count < 2, let up = grab(["上传", "上行"], unit: "Mbps") { parts.append(up) }
             if let ping = grab(["延迟", "Ping", "ping"], unit: "ms") { parts.append(ping) }
             var node = ""
-            for carrier in ["移动", "电信", "联通"] {
-                if let range = text.range(of: carrier) {
-                    let around = String(text[max(text.startIndex, text.index(range.lowerBound, offsetBy: -6, limitedBy: text.startIndex) ?? text.startIndex)..<range.upperBound])
-                    node = around.trimmingCharacters(in: .whitespacesAndNewlines)
-                    break
+            if let regex = try? NSRegularExpression(pattern: "[一-龥]{2,6}(移动|电信|联通)") {
+                let nsText = text as NSString
+                if let match = regex.firstMatch(in: text, range: NSRange(location: 0, length: nsText.length)) {
+                    node = nsText.substring(with: match.range)
                 }
             }
             if parts.count >= 3 {
