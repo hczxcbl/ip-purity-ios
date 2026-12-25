@@ -322,10 +322,9 @@ struct ContentView: View {
         let country = vm.checkResult?.country ?? ""
         let isDomestic = country.hasPrefix("China") || country.contains("中国")
         if isDomestic {
-            speedPhase = "第 1 步 / 共 2 步：国内直连测速中…"
+            // 国内直连 IP：只测国内直连，不测出口（出口就是本机宽带，重复测没意义）
+            speedPhase = "国内直连测速中…"
             await runWebSpeedAndWait()
-            speedPhase = "第 2 步 / 共 2 步：出口测速中…"
-            await vm.runSpeedTest()
         } else {
             speedPhase = "第 1 步 / 共 2 步：出口测速中…"
             await vm.runSpeedTest()
