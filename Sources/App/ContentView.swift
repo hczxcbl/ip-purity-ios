@@ -120,6 +120,7 @@ struct ContentView: View {
     @State private var webSpeedResult = ""
     @State private var speedPhase = ""
     @State private var showLocalIP = false
+    @State private var showHistory = false
 
     private let bgGradient = LinearGradient(
         colors: [Color(red: 0.03, green: 0.05, blue: 0.13),
@@ -498,20 +499,31 @@ struct ContentView: View {
 
     private var historyCard: some View {
         card {
-            HStack {
-                sectionTitle("历史记录", "clock.arrow.circlepath")
-                Button("清空") { vm.clearHistory() }
-                    .font(.footnote).foregroundColor(.red.opacity(0.85))
+            Button {
+                withAnimation { showHistory.toggle() }
+            } label: {
+                HStack {
+                    sectionTitle("历史记录", "clock.arrow.circlepath")
+                    Image(systemName: showHistory ? "chevron.up" : "chevron.down")
+                        .foregroundColor(.cyan)
+                }
             }
-            ForEach(vm.history.prefix(5)) { item in
-                HStack(spacing: 8) {
-                    Text(item.title).font(.footnote).foregroundColor(.white)
-                        .lineLimit(1)
-                    Text(item.detail).font(.caption).foregroundColor(.white.opacity(0.5))
-                        .lineLimit(1).truncationMode(.tail)
+            if showHistory {
+                HStack {
                     Spacer()
-                    Text(item.date, style: .time)
-                        .font(.caption2).foregroundColor(.white.opacity(0.4))
+                    Button("清空") { vm.clearHistory() }
+                        .font(.footnote).foregroundColor(.red.opacity(0.85))
+                }
+                ForEach(vm.history.prefix(15)) { item in
+                    HStack(spacing: 8) {
+                        Text(item.title).font(.footnote).foregroundColor(.white)
+                            .lineLimit(1)
+                        Text(item.detail).font(.caption).foregroundColor(.white.opacity(0.5))
+                            .lineLimit(1).truncationMode(.tail)
+                        Spacer()
+                        Text(item.date, style: .time)
+                            .font(.caption2).foregroundColor(.white.opacity(0.4))
+                    }
                 }
             }
         }
