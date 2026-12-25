@@ -307,10 +307,10 @@ enum SpeedService {
         }
 
         progress(domestic ? "测上传（Cloudflare）…" : "出口测速平台：Cloudflare · 测上传…")
-        let upload = try await measureUpload { liveMbps in
+        let upload = (try? await measureUpload { liveMbps in
             live("upload", liveMbps)
             progress(String(format: "上传 %.1f Mbps", liveMbps))
-        }
+        }) ?? 0
 
         return SpeedResult(
             downloadMbps: download,
