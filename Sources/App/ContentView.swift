@@ -113,7 +113,7 @@ final class ViewModel: ObservableObject {
 struct ContentView: View {
     @StateObject private var vm = ViewModel()
     @State private var showWebSpeed = false
-    @State private var webSpeedResult = 
+    @State private var webSpeedResult = ""
 
     private let bgGradient = LinearGradient(
         colors: [Color(red: 0.03, green: 0.05, blue: 0.13),
