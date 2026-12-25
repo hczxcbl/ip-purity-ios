@@ -25,22 +25,46 @@ enum Network {
 
     static func get(_ urlString: String) async throws -> Data {
         guard let url = URL(string: urlString) else { throw ServiceError.badURL }
-        var request = URLRequest(url: url)
-        request.cachePolicy = .reloadIgnoringLocalCacheData
-        let (data, response) = try await session.data(for: request)
-        if let http = response as? HTTPURLResponse, http.statusCode != 200 {
-            throw ServiceError.badResponse("接口返回 HTTP \(http.statusCode)")
+        var lastError: Error?
+        for attempt in 0..<3 {
+            do {
+                var request = URLRequest(url: url)
+                request.cachePolicy = .reloadIgnoringLocalCacheData
+                let (data, response) = try await session.data(for: request)
+                if let http = response as? HTTPURLResponse, http.statusCode != 200 {
+                    throw ServiceError.badResponse("接口返回 HTTP \(http.statusCode)")
+                }
+                return data
+            } catch let error as URLError {
+                lastError = error
+                if attempt < 2 {
+                    try? await Task.sleep(nanoseconds: 800_000_000)
+                }
+            }
         }
-        return data
+        throw ServiceError.badResponse("连不上检测服务器，检查节点连接后重试（\(lastError?.localizedDescription ?? "网络错误")）")
     }
 }
 
 enum IPService {
-    /// 当前出口 IPv4（api.ipify.org，HTTPS，已实测）。
+    /// 当前出口 IP：ipify 优先，失败自动换 ipwho.is、Cloudflare 备用源。
     static func currentIP() async throws -> String {
         struct Ipify: Decodable { let ip: String }
-        let data = try await Network.get("https://api.ipify.org?format=json")
-        return try JSONDecoder().decode(Ipify.self, from: data).ip
+        if let data = try? await Network.get("https://api.ipify.org?format=json"),
+           let decoded = try? JSONDecoder().decode(Ipify.self, from: data) {
+            return decoded.ip
+        }
+        if let data = try? await Network.get("https://ipwho.is/"),
+           let decoded = try? JSONDecoder().decode(IPWhoResponse.self, from: data),
+           decoded.success {
+            return decoded.ip
+        }
+        let data = try await Network.get("https://www.cloudflare.com/cdn-cgi/trace")
+        let text = String(data: data, encoding: .utf8) ?? ""
+        for line in text.split(separator: "\n") where line.hasPrefix("ip=") {
+            return String(line.dropFirst(3))
+        }
+        throw ServiceError.badResponse("获取当前出口 IP 失败，检查节点连接后重试")
     }
 
     /// 查询任意 IP（ipwho.is，HTTPS，已实测 hosting/isp 区分）。
