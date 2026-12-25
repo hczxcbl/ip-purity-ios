@@ -277,7 +277,9 @@ enum SpeedService {
                     } else if url.contains("/speedtest/") {
                         (lat, mbps) = try await measureOoklaNode(url)
                     } else {
-                        (lat, mbps) = try await measureSource(url)
+                        (lat, mbps) = try await measureSource(url) { live in
+                            progress(String(format: "测速中：%@ %.1f Mbps", name, live))
+                        }
                     }
                     speeds.append(mbps)
                     latencies.append(lat)
@@ -347,9 +349,7 @@ enum SpeedService {
             ("联通", ["Shanghai", "上海"],
              "联通 · 上海", "https://mobile.shunicomtest.com.prod.hosts.ooklaserver.net:8080/speedtest/", 31.2, 121.5),
             ("联通", ["Beijing", "北京"],
-             "联通 · 北京", "https://beijing.unicomtest.com:8080/speedtest/", 39.9, 116.4),
-            ("移动", ["Jiangsu", "江苏", "Suzhou", "苏州"],
-             "移动 · 苏州", "https://speedtest.jsqiuying.com:8080/speedtest/", 31.3, 120.6)
+             "联通 · 北京", "https://beijing.unicomtest.com:8080/speedtest/", 39.9, 116.4)
         ]
         let provinceCoords: [(String, Double, Double)] = [
             ("Guangdong", 23.1, 113.3), ("广东", 23.1, 113.3),
@@ -394,8 +394,6 @@ enum SpeedService {
             ("南大镜像（南京）", "https://mirrors.nju.edu.cn/debian-cd/current/amd64/iso-cd/debian-13.8.0-amd64-netinst.iso"),
             ("北外镜像（北京）", "https://mirrors.bfsu.edu.cn/debian-cd/current/amd64/iso-cd/debian-13.8.0-amd64-netinst.iso")
         ]
-        let cnNodes = await speedtestCNNodes(carrier: carrier, region: region)
-        results.append(contentsOf: cnNodes)
         results.append(contentsOf: mirrors)
         return results
     }
@@ -543,25 +541,106 @@ enum SpeedService {
         return (latency, Double(totalBytes) * 8 / elapsed / 1_000_000)
     }
 
-    private static func measureSource(_ url: String) async throws -> (Double, Double) {
+    final class LiveCounter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var total = 0
+        private var lastReport = Date.distantPast
+        private let start: Date
+        private let live: (Double) -> Void
+        init(start: Date, live: @escaping (Double) -> Void) {
+            self.start = start
+            self.live = live
+        }
+        func add(_ bytes: Int) {
+            lock.lock()
+            total += bytes
+            let now = Date()
+            let shouldReport = now.timeIntervalSince(lastReport) >= 0.3
+            if shouldReport { lastReport = now }
+            let snapshot = total
+            lock.unlock()
+            if shouldReport {
+                let elapsed = now.timeIntervalSince(start)
+                if elapsed > 0 {
+                    live(Double(snapshot) * 8 / elapsed / 1_000_000)
+                }
+            }
+        }
+    }
+
+    private static func streamRange(_ urlString: String, start: Int, length: Int,
+                                    onBytes: @escaping (Int) -> Void) async throws -> Int {
+        guard let url = URL(string: urlString) else { throw ServiceError.badURL }
+        var request = URLRequest(url: url)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.timeoutInterval = 30
+        request.setValue("bytes=\(start)-\(start + length - 1)", forHTTPHeaderField: "Range")
+        return try await withCheckedThrowingContinuation { continuation in
+            let downloader = StreamDownloader(onBytes: onBytes, continuation: continuation)
+            let session = URLSession(configuration: .ephemeral, delegate: downloader, delegateQueue: nil)
+            downloader.session = session
+            session.dataTask(with: request).resume()
+        }
+    }
+
+    final class StreamDownloader: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+        private let onBytes: (Int) -> Void
+        private var continuation: CheckedContinuation<Int, Error>?
+        private var total = 0
+        var session: URLSession?
+        init(onBytes: @escaping (Int) -> Void, continuation: CheckedContinuation<Int, Error>) {
+            self.onBytes = onBytes
+            self.continuation = continuation
+        }
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask,
+                        didReceive response: URLResponse,
+                        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+            if let http = response as? HTTPURLResponse, http.statusCode != 200 && http.statusCode != 206 {
+                completionHandler(.cancel)
+                finish(.failure(ServiceError.badResponse("国内测速源返回 HTTP \(http.statusCode)")))
+            } else {
+                completionHandler(.allow)
+            }
+        }
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+            total += data.count
+            onBytes(data.count)
+        }
+        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+            if let error {
+                finish(.failure(error))
+            } else {
+                finish(.success(total))
+            }
+        }
+        private func finish(_ result: Result<Int, Error>) {
+            session?.finishTasksAndInvalidate()
+            continuation?.resume(with: result)
+            continuation = nil
+        }
+    }
+
+    private static func measureSource(_ url: String, live: @escaping (Double) -> Void = { _ in }) async throws -> (Double, Double) {
         _ = try? await getRange(url, start: 0, length: 1)
         let latStart = Date()
         _ = try await getRange(url, start: 0, length: 1)
         let latency = Date().timeIntervalSince(latStart) * 1000
-        let mbps = try await measureParallelDownload(url)
+        let mbps = try await measureParallelDownload(url, live: live)
         return (latency, mbps)
     }
 
-    private static func measureParallelDownload(_ url: String) async throws -> Double {
+    private static func measureParallelDownload(_ url: String, live: @escaping (Double) -> Void = { _ in }) async throws -> Double {
         // 4 条连接并行下载（单连接测不满宽带，专业测速站都是多连接）
         let connections = 4
         let chunk = 10_000_000
         let start = Date()
+        let counter = LiveCounter(start: start, live: live)
         let totalBytes = try await withThrowingTaskGroup(of: Int.self) { group in
             for i in 0..<connections {
                 group.addTask {
-                    let data = try await getRange(url, start: i * chunk, length: chunk)
-                    return data.count
+                    try await streamRange(url, start: i * chunk, length: chunk) { bytes in
+                        counter.add(bytes)
+                    }
                 }
             }
             var sum = 0
