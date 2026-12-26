@@ -308,7 +308,7 @@ struct ContentView: View {
                 }
             }
             if showDetail {
-            row("pingip.cn", pingIPResult.isEmpty ? "查询中…" : pingIPResult)
+            pingIPRow
             row("位置", result.country)
             row("运营商", result.isp)
             row("ASN", result.asn)
@@ -571,6 +571,42 @@ struct ContentView: View {
             .padding(.horizontal, 10).padding(.vertical, 5)
             .background(tint.opacity(0.16))
             .clipShape(Capsule())
+    }
+
+    // pingip.cn 行：风险值用圆环显示，绿色部分=可用程度，红色部分=风险
+    private var pingIPRow: some View {
+        HStack(spacing: 12) {
+            Text("pingip.cn").foregroundColor(.white.opacity(0.55))
+            Spacer()
+            if pingIPResult.isEmpty {
+                Text("查询中…").foregroundColor(.white.opacity(0.92))
+            } else {
+                Text(pingIPResult.replacingOccurrences(of: " · 风险", with: ""))
+                    .foregroundColor(.white.opacity(0.92))
+                    .multilineTextAlignment(.trailing)
+                if let risk = pingIPRisk {
+                    ZStack {
+                        Circle().stroke(Color.red.opacity(0.85), lineWidth: 6)
+                        Circle().trim(from: 0, to: CGFloat(max(0, min(100, 100 - risk))) / 100)
+                            .stroke(Color.green, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                        VStack(spacing: 0) {
+                            Text("\(risk)%").font(.system(size: 15, weight: .bold)).foregroundColor(.white)
+                            Text("风险").font(.system(size: 9)).foregroundColor(.white.opacity(0.55))
+                        }
+                    }
+                    .frame(width: 52, height: 52)
+                }
+            }
+        }
+        .font(.subheadline)
+    }
+
+    private var pingIPRisk: Int? {
+        guard let range = pingIPResult.range(of: "风险"),
+              let pct = pingIPResult[range.upperBound...].firstIndex(of: "%") else { return nil }
+        let digits = pingIPResult[range.upperBound..<pct].filter { $0.isNumber }
+        return Int(digits)
     }
 
     private func row(_ title: String, _ value: String) -> some View {
