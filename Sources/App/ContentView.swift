@@ -122,6 +122,9 @@ struct ContentView: View {
     @State private var showLocalIP = false
     @State private var showHistory = false
     @State private var showDetail = false
+    @State private var pingIPResult = ""
+    @State private var showPingIP = false
+    @State private var pingIPForIP = ""
 
     private let bgGradient = LinearGradient(
         colors: [Color(red: 0.03, green: 0.05, blue: 0.13),
@@ -160,7 +163,17 @@ struct ContentView: View {
             }
         }
         .preferredColorScheme(.dark)
-        .onChange(of: webSpeedResult) { newValue in
+        .onChange(of: vm.checkResult?.ip) { newIP in
+                if let newIP = newIP, newIP != pingIPForIP {
+                    pingIPForIP = newIP
+                    pingIPResult = ""
+                    showPingIP = true
+                }
+            }
+            .onChange(of: pingIPResult) { value in
+                if !value.isEmpty && value != "查询中…" { showPingIP = false }
+            }
+            .onChange(of: webSpeedResult) { newValue in
             if newValue.hasPrefix("国内直连结果") || newValue.hasPrefix("测速网测速失败") { showWebSpeed = false }
         }
         .task {
@@ -290,6 +303,7 @@ struct ContentView: View {
                 }
             }
             if showDetail {
+            row("pingip.cn", pingIPResult.isEmpty ? "查询中…" : pingIPResult)
             row("位置", result.country)
             row("运营商", result.isp)
             row("ASN", result.asn)
@@ -753,6 +767,77 @@ struct SpeedWebView: UIViewRepresentable {
                 finished = true
                 parent.result = "测速网测速失败：节点没连上，请再点一次"
             }
+        }
+    }
+}
+// MARK: - pingip.cn 自动查询（隐藏网页，自动填入检测到的 IP）
+struct PingIPWebView: UIViewRepresentable {
+    let ip: String
+    @Binding var result: String
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.userContentController.add(context.coordinator, name: "pingIPResult")
+        let webView = WKWebView(frame: .zero, configuration: config)
+        webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+        webView.navigationDelegate = context.coordinator
+        if let url = URL(string: "https://pingip.cn/?ip=\(ip)") {
+            webView.load(URLRequest(url: url))
+        }
+        return webView
+    }
+
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+
+    final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+        var parent: PingIPWebView
+        var finished = false
+        init(_ parent: PingIPWebView) { self.parent = parent }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            let js = """
+            (function(){
+              if (window.__pingIP) return;
+              window.__pingIP = true;
+              var tick = 0;
+              var timer = setInterval(function(){
+                tick++;
+                var text = document.body ? document.body.innerText : '';
+                if (text.indexOf('风险') >= 0 && text.indexOf('%') >= 0) {
+                  window.webkit.messageHandlers.pingIPResult.postMessage(text);
+                  clearInterval(timer);
+                } else if (tick > 60) {
+                  window.webkit.messageHandlers.pingIPResult.postMessage('TIMEOUT');
+                  clearInterval(timer);
+                }
+              }, 500);
+            })();
+            """
+            webView.evaluateJavaScript(js)
+        }
+
+        func userContentController(_ userContentController: WKUserContentController,
+                                   didReceive message: WKScriptMessage) {
+            guard !finished, let text = message.body as? String else { return }
+            finished = true
+            if text == "TIMEOUT" {
+                parent.result = "查询超时"
+                return
+            }
+            var parts: [String] = []
+            if text.contains("家庭宽带") { parts.append("家庭宽带IP") }
+            if text.contains("机房") && text.contains("未检测到") == false && parts.isEmpty { parts.append("机房IP") }
+            if text.contains("广播 IP") || text.contains("广播IP") { parts.append("广播IP") }
+            if text.contains("原生 IP") || text.contains("原生IP") { parts.append("原生IP") }
+            if let range = text.range(of: "风险[^0-9]{0,10}([0-9]+)%", options: .regularExpression) {
+                let matched = String(text[range])
+                if let numRange = matched.range(of: "[0-9]+", options: .regularExpression) {
+                    parts.append("风险\(matched[numRange])%")
+                }
+            }
+            parent.result = parts.isEmpty ? "已查询（未解析到类型）" : parts.joined(separator: " · ")
         }
     }
 }
