@@ -1,0 +1,79 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>IP 纯净度与测速</title>
+<style>body{margin:0;font-family:"Microsoft YaHei",sans-serif;background:linear-gradient(135deg,#071022,#0d2147,#050914);color:#fff;padding:28px}h1{margin:0 0 6px}.sub{color:#aebbd2;margin-bottom:22px}.card{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12);border-radius:22px;padding:22px;margin-bottom:18px}.row{display:flex;gap:24px;align-items:center}.ring{width:150px;height:150px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(#ff4d4d 0deg,#26334d 0deg);flex:none}.ring>div{width:118px;height:118px;border-radius:50%;background:#0b1730;display:grid;place-items:center;text-align:center}.big{font-size:34px;font-weight:800}.ip{font-size:34px;font-weight:800}.badge{display:inline-block;padding:5px 12px;border-radius:99px;background:rgba(255,77,77,.18);color:#ff7777;margin:10px 6px 10px 0}.muted{color:#aebbd2;line-height:1.8}button{border:0;border-radius:14px;padding:14px 22px;font-size:17px;font-weight:700;color:#fff;background:linear-gradient(90deg,#19c8e8,#4169ff);cursor:pointer;margin-right:10px}input{padding:13px;border-radius:12px;border:1px solid #405274;background:#0b1730;color:#fff;width:280px}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}.tile{background:rgba(255,255,255,.07);border-radius:16px;padding:16px}.tile b{font-size:26px;display:block;margin-top:8px}details{margin-top:14px}summary{cursor:pointer;color:#cfe0ff}.line{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.07)}.smallring{width:58px;height:58px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(#35d461 306deg,#ff4d4d 306deg)}.smallring>div{width:44px;height:44px;border-radius:50%;background:#0b1730;display:grid;place-items:center;font-size:13px;font-weight:800}webview{width:1px;height:1px;opacity:.01;position:absolute}</style></head>
+<body><h1>IP 纯净度与测速</h1><div class="sub">Windows 版 · 国内直连 · 国外出口 · 一键全测</div>
+<div class="card"><div class="row"><div class="ring" id="ring"><div><div><div class="big" id="purity">--%</div><div class="muted">纯净度</div></div></div></div>
+<div><div class="ip" id="ip">检测中…</div><span class="badge" id="kind">-</span><span class="badge" style="background:rgba(25,200,232,.16);color:#55dcf5" id="route">-</span><div class="muted" id="place">-</div></div></div>
+<details open><summary>详细信息</summary><div id="details"></div>
+<div class="line"><span>pingip.cn</span><span style="display:flex;align-items:center;gap:12px"><span id="pingText">查询中…</span><span class="smallring" id="pingRing" style="display:none"><div id="pingRisk">-</div></span></span></div></details></div>
+<div class="card"><h2>测速结果</h2><div class="muted" id="phase">点一键测速开始</div><br><div class="grid">
+<div class="tile">下载 Mbps<b id="down">0</b></div><div class="tile">上传 Mbps<b id="up">0</b></div><div class="tile">延迟 ms<b id="ping">0</b></div><div class="tile">抖动 ms<b id="jitter">0</b></div></div></div>
+<div class="card"><button onclick="detect()">重新检测 IP</button><button onclick="speed()">一键测速</button>
+<input id="manual" placeholder="输入任意 IP 查询"><button onclick="detect(document.getElementById('manual').value.trim())">查询</button></div>
+<webview id="pingWeb"></webview>
+<script>
+let currentIP='';
+async function j(url){const r=await fetch(url);return r.json()}
+function line(k,v){return '<div class="line"><span class="muted">'+k+'</span><span>'+v+'</span></div>'}
+async function detect(manualIP){
+ manualIP=manualIP||'';
+ document.getElementById('ip').textContent='检测中…';document.getElementById('purity').textContent='--%';
+ document.getElementById('pingText').textContent='查询中…';document.getElementById('pingRing').style.display='none';
+ try{
+  const d=await j(manualIP?'https://ipwho.is/'+manualIP:'https://ipwho.is/');
+  currentIP=d.ip;let score=99;const items=[];const type=(d.connection&&d.connection.type)||'';
+  let cls=type==='hosting'?'机房':type==='isp'?'住宅宽带':type==='mobile'?'移动网络':'未知';
+  if(type==='hosting'){score-=70;items.push(['连接类型 hosting（机房/托管）','-70'])}
+  if(d.security&&d.security.proxy){score-=30;items.push(['代理标记','-30'])}
+  let sources=1;
+  try{const a=await j('http://ip-api.com/json/'+currentIP+'?fields=status,country,isp,proxy,hosting,mobile');sources++;
+   if(a.hosting&&cls==='住宅宽带'){score-=25;cls='住宅宽带（有分歧）';items.push(['交叉验证 ip-api：标记机房（与主源分歧）','-25'])}
+   else items.push(['交叉验证 ip-api：'+(a.hosting?'标记机房':'未标记机房'),'±0']);
+   if(a.proxy){score-=30;items.push(['交叉验证 ip-api：标记代理','-30'])}else items.push(['交叉验证 ip-api：未标记代理','±0']);
+  }catch(e){}
+  try{const b=await j('https://api.ipapi.is/?q='+currentIP);sources++;items.push(['交叉验证 ipapi.is：'+((b.company&&b.company.name)||'-'),'±0'])}catch(e){}
+  items.push(['共 '+sources+' 个数据源交叉验证','±0']);
+  score=Math.max(5,Math.min(99,score));
+  document.getElementById('ip').textContent=currentIP;
+  document.getElementById('purity').textContent=score+'%';
+  document.getElementById('kind').textContent=cls;
+  document.getElementById('route').textContent=(d.country==='China'?'国内直连':'国外出口');
+  const placeText=d.country+' / '+d.region+' / '+d.city+' · '+((d.connection&&d.connection.isp)||'');
+  document.getElementById('place').textContent=placeText;
+  const color=score>=80?'#35d461':score>=55?'#ffc233':'#ff4d4d';
+  document.getElementById('ring').style.background='conic-gradient('+color+' '+(score*3.6)+'deg,#26334d 0deg)';
+  document.getElementById('details').innerHTML=line('位置',placeText)+line('运营商',(d.connection&&d.connection.isp)||'-')+line('ASN','AS'+((d.connection&&d.connection.asn)||'-'))+line('机房',type==='hosting'?'是':'否')+items.map(function(x){return line(x[0],x[1])}).join('');
+  queryPingIP(currentIP);
+ }catch(e){document.getElementById('ip').textContent='检测失败，请重试'}
+}
+function queryPingIP(addr){
+ const w=document.getElementById('pingWeb');w.src='https://pingip.cn/?ip='+addr;
+ let ticks=0;const timer=setInterval(async function(){ticks++;
+  try{const text=await w.executeJavaScript('document.body?document.body.innerText:""');
+   const m=text.match(/风险[^0-9]{0,10}([0-9]+)%/);
+   if(m&&(text.indexOf('家庭宽带')>=0||text.indexOf('机房IP')>=0||text.indexOf('IP 类型')>=0)){
+    clearInterval(timer);const risk=+m[1];
+    const types=['家庭宽带IP','机房IP','广播IP','原生IP'].filter(function(x){return text.indexOf(x)>=0});
+    document.getElementById('pingText').textContent=types.join(' · ')||'已查询';
+    document.getElementById('pingRisk').textContent=risk+'%';
+    const ring=document.getElementById('pingRing');ring.style.display='grid';
+    ring.style.background='conic-gradient(#35d461 '+((100-risk)*3.6)+'deg,#ff4d4d 0deg)';
+   }else if(ticks>70){clearInterval(timer);document.getElementById('pingText').textContent='查询超时'}
+  }catch(e){if(ticks>70){clearInterval(timer);document.getElementById('pingText').textContent='查询超时'}}
+ },500);
+}
+async function speed(){
+ const down=document.getElementById('down'),up=document.getElementById('up'),ping=document.getElementById('ping'),jitter=document.getElementById('jitter'),phase=document.getElementById('phase');
+ down.textContent=up.textContent=ping.textContent=jitter.textContent='0';
+ phase.textContent='测速平台：Cloudflare · 测延迟…';
+ const lat=[];for(let i=0;i<5;i++){const t=performance.now();await fetch('https://speed.cloudflare.com/__down?bytes=0',{cache:'no-store'});lat.push(performance.now()-t)}
+ ping.textContent=Math.round(Math.min.apply(null,lat));jitter.textContent=Math.round(Math.max.apply(null,lat)-Math.min.apply(null,lat));
+ phase.textContent='测速平台：Cloudflare · 测下载…';
+ let bytes=0;const start=performance.now();
+ for(let i=0;i<10;i++){const r=await fetch('https://speed.cloudflare.com/__down?bytes=1000000',{cache:'no-store'});const b=await r.arrayBuffer();bytes+=b.byteLength;down.textContent=(bytes*8/((performance.now()-start)/1000)/1e6).toFixed(1);if(performance.now()-start>10000)break}
+ phase.textContent='测速平台：Cloudflare · 测上传…';
+ const chunk=new Uint8Array(1000000);let sent=0;const us=performance.now();
+ for(let i=0;i<8;i++){await fetch('https://speed.cloudflare.com/__up',{method:'POST',body:chunk});sent+=chunk.length;up.textContent=(sent*8/((performance.now()-us)/1000)/1e6).toFixed(1);if(performance.now()-us>8000)break}
+ phase.textContent='测速完成（Cloudflare）';
+}
+detect();
+</script></body></html>
