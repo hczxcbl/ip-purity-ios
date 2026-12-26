@@ -780,6 +780,8 @@ struct PingIPWebView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.userContentController.add(context.coordinator, name: "pingIPResult")
+        let script = WKUserScript(source: Coordinator.pollJS, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
+        config.userContentController.addUserScript(script)
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
         webView.navigationDelegate = context.coordinator
@@ -796,26 +798,28 @@ struct PingIPWebView: UIViewRepresentable {
         var finished = false
         init(_ parent: PingIPWebView) { self.parent = parent }
 
+        static let pollJS = """
+        (function(){
+          if (window.__pingIP) return;
+          window.__pingIP = true;
+          var tick = 0;
+          var timer = setInterval(function(){
+            tick++;
+            var text = document.body ? document.body.innerText : '';
+            var ready = /风险[^0-9]{0,10}[0-9]+%/.test(text) && (text.indexOf('家庭宽带') >= 0 || text.indexOf('IP 类型') >= 0 || text.indexOf('IP类型') >= 0);
+            if (ready) {
+              window.webkit.messageHandlers.pingIPResult.postMessage(text);
+              clearInterval(timer);
+            } else if (tick > 70) {
+              window.webkit.messageHandlers.pingIPResult.postMessage('TIMEOUT');
+              clearInterval(timer);
+            }
+          }, 500);
+        })();
+        """
+
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            let js = """
-            (function(){
-              if (window.__pingIP) return;
-              window.__pingIP = true;
-              var tick = 0;
-              var timer = setInterval(function(){
-                tick++;
-                var text = document.body ? document.body.innerText : '';
-                if (text.indexOf('风险') >= 0 && text.indexOf('%') >= 0) {
-                  window.webkit.messageHandlers.pingIPResult.postMessage(text);
-                  clearInterval(timer);
-                } else if (tick > 60) {
-                  window.webkit.messageHandlers.pingIPResult.postMessage('TIMEOUT');
-                  clearInterval(timer);
-                }
-              }, 500);
-            })();
-            """
-            webView.evaluateJavaScript(js)
+            webView.evaluateJavaScript(Coordinator.pollJS)
         }
 
         func userContentController(_ userContentController: WKUserContentController,
