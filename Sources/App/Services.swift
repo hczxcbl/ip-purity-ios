@@ -99,7 +99,7 @@ enum IPService {
         if let data = try? await Network.get("https://ipwho.is/\(trimmed)"),
            let decoded = try? JSONDecoder().decode(IPWhoResponse.self, from: data),
            decoded.success {
-            return evaluate(decoded)
+            return await crossCheck(evaluate(decoded))
         }
         // 备用源1：ip.sb
         struct IPSBGeo: Decodable {
@@ -119,7 +119,7 @@ enum IPService {
                 connection: IPWhoResponse.Connection(
                     asn: geo.asn, org: geo.organization, isp: geo.isp,
                     domain: nil, type: nil))
-            return evaluate(synthetic)
+            return await crossCheck(evaluate(synthetic))
         }
         // 备用源2：ipinfo
         struct IPInfo: Decodable {
@@ -136,7 +136,7 @@ enum IPService {
             region: info.region, city: info.city,
             connection: IPWhoResponse.Connection(
                 asn: nil, org: info.org, isp: info.org, domain: nil, type: nil))
-        return evaluate(synthetic)
+        return await crossCheck(evaluate(synthetic))
     }
 
     /// 透明估算评分：基础 100 分，逐项加减并展示依据。
@@ -234,6 +234,86 @@ enum IPService {
             isProxy: isProxy,
             isMobile: isMobile,
             checkedAt: Date()
+        )
+    }
+    /// 多源交叉验证：ip-api（proxy/hosting/mobile 标记）+ ipapi.is（公司/ASN 对照）。
+    /// 与主源结论矛盾时扣分并在评分依据里标明分歧，不让单一数据源说了算。
+    static func crossCheck(_ base: IPCheckResult) async -> IPCheckResult {
+        var items = base.scoreItems
+        var score = base.purity
+        var isHosting = base.isHosting
+        var isProxy = base.isProxy
+        var isMobile = base.isMobile
+        var classification = base.classification
+        var sources = 1
+
+        struct IPApi: Decodable {
+            let status: String?
+            let proxy: Bool?
+            let hosting: Bool?
+            let mobile: Bool?
+        }
+        if let data = try? await Network.get("http://ip-api.com/json/\(base.ip)?fields=status,proxy,hosting,mobile"),
+           let api = try? JSONDecoder().decode(IPApi.self, from: data),
+           api.status == "success" {
+            sources += 1
+            if api.hosting == true {
+                if base.classification == "住宅宽带" {
+                    score -= 25
+                    items.append(ScoreItem(label: "交叉验证 ip-api：标记 hosting（机房），与住宅结论有分歧", delta: -25))
+                    classification = "住宅宽带（有分歧）"
+                    isHosting = "疑似（ip-api 标记）"
+                } else {
+                    items.append(ScoreItem(label: "交叉验证 ip-api：标记 hosting（机房），与主源一致", delta: 0))
+                }
+            } else if api.hosting == false {
+                items.append(ScoreItem(label: "交叉验证 ip-api：未标记机房", delta: 0))
+            }
+            if api.proxy == true {
+                score -= 30
+                items.append(ScoreItem(label: "交叉验证 ip-api：标记 proxy（代理/VPN）", delta: -30))
+                isProxy = "是（ip-api 标记）"
+            } else if api.proxy == false {
+                items.append(ScoreItem(label: "交叉验证 ip-api：未标记代理", delta: 0))
+            }
+            if api.mobile == true { isMobile = "是" }
+        }
+
+        struct IPApiIs: Decodable {
+            let company: String?
+            let asn: String?
+            let isBogon: Bool?
+            enum CodingKeys: String, CodingKey {
+                case company, asn
+                case isBogon = "is_bogon"
+            }
+        }
+        if let data = try? await Network.get("https://api.ipapi.is/?q=\(base.ip)"),
+           let api = try? JSONDecoder().decode(IPApiIs.self, from: data),
+           api.company != nil || api.asn != nil {
+            sources += 1
+            if api.isBogon == true {
+                score -= 40
+                items.append(ScoreItem(label: "交叉验证 ipapi.is：bogon（未分配/伪造地址段）", delta: -40))
+            } else {
+                items.append(ScoreItem(label: "交叉验证 ipapi.is：\(api.company ?? api.asn ?? "已对照")", delta: 0))
+            }
+        }
+
+        items.append(ScoreItem(label: "共 \(sources) 个数据源交叉验证", delta: 0))
+        return IPCheckResult(
+            ip: base.ip,
+            classification: classification,
+            purity: min(99, max(5, score)),
+            scoreItems: items,
+            country: base.country,
+            city: base.city,
+            isp: base.isp,
+            asn: base.asn,
+            isHosting: isHosting,
+            isProxy: isProxy,
+            isMobile: isMobile,
+            checkedAt: base.checkedAt
         )
     }
 }

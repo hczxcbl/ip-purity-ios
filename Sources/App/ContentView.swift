@@ -571,6 +571,7 @@ struct ContentView: View {
     private func color(for classification: String) -> Color {
         switch classification {
         case "住宅宽带": return .green
+        case "住宅宽带（有分歧）": return .yellow
         case "机房": return .red
         case "移动网络": return .blue
         default: return .orange
