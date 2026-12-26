@@ -143,6 +143,11 @@ struct ContentView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .allowsHitTesting(false)
             }
+            if showPingIP {
+                PingIPWebView(ip: pingIPForIP, result: $pingIPResult)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .allowsHitTesting(false)
+            }
             bgGradient.ignoresSafeArea()
             Circle().fill(Color.cyan.opacity(0.18)).frame(width: 320, height: 320)
                 .blur(radius: 90).offset(x: 140, y: -320)
