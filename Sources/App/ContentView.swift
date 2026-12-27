@@ -735,9 +735,7 @@ struct SpeedWebView: UIViewRepresentable {
               var timer = setInterval(function(){
                 tick++;
                 var popup = false;
-                var bodyText0 = document.body ? document.body.innerText : '';
-                var testStarted = bodyText0.indexOf('正在连接测速节点') >= 0;
-                var els = testStarted ? [] : Array.prototype.slice.call(document.querySelectorAll('button, a, div, span, i'));
+                var els = Array.prototype.slice.call(document.querySelectorAll('button, a, div, span, i'));
                 els.forEach(function(el){
                   var t = (el.innerText || '').trim();
                   if (t === '我知道了' || t === '暂不安装' || t === '以后再说' || t === '×' || t === '✕' || t === '╳') {
@@ -867,19 +865,6 @@ struct SpeedWebView: UIViewRepresentable {
                 parent.result = "测速中 · 节点 \(node) · 正在连接…"
             }
 
-            // 节点太远（时延过高）测出的不是真实网速：自动换节点重试，最多 2 次
-            if let ping = capture("时延\\s*/\\s*ms\\s*([0-9]+)"), let pingValue = Int(ping),
-               pingValue > 45, nodeRetries < 2,
-               Date().timeIntervalSince(startedAt) > 6 {
-                nodeRetries += 1
-                lastDown = nil; lastPing = nil; lastJitter = nil
-                startedAt = Date()
-                parent.result = "测速中 · 节点太远（时延 \(pingValue) ms），换节点重试…"
-                if let url = URL(string: "https://m.speedtest.cn/") {
-                    webView?.load(URLRequest(url: url))
-                }
-                return
-            }
             if text.contains("ip获取失败") || text.contains("IP获取失败") {
                 finished = true
                 parent.result = "测速网测速失败：测速网没识别到当前 IP，请关节点后重试"
