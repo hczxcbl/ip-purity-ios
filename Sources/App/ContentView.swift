@@ -707,7 +707,7 @@ struct SpeedWebView: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             startedAt = Date()
-            // 关弹窗（安装APP广告/引导提示）→ 点大圆测速按钮（class 已实测）→ 每 0.5 秒回传页面文字
+            // 关弹窗（安装APP广告/引导提示）→ 点大圆测速按钮（class 已实测）→ 每 0.25 秒回传页面文字
             let js = """
             (function(){
               if (window.__autoSpeed) return;
@@ -735,7 +735,7 @@ struct SpeedWebView: UIViewRepresentable {
                 }
                 var started = text.indexOf('正在连接测速节点') >= 0 || text.indexOf('下载 / Mbps') >= 0 || text.indexOf('下载/Mbps') >= 0;
                 // 每 2 秒点一次测速大圆，直到真正开始（最多点约 60 秒）
-                if (!started && !popup && tick % 4 === 0) {
+                if (!started && !popup && tick % 8 === 0) {
                   var targets = [];
                   var byClass = document.querySelector('.start-speed-circle') || document.querySelector('.start-circle');
                   if (byClass) targets.push(byClass);
@@ -763,7 +763,7 @@ struct SpeedWebView: UIViewRepresentable {
                   });
                 }
                 window.webkit.messageHandlers.speedResult.postMessage(text);
-              }, 500);
+              }, 250);
               setTimeout(function(){ clearInterval(timer); }, 150000);
             })();
             """
