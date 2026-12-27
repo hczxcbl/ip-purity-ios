@@ -377,22 +377,46 @@ enum SpeedService {
             latency = latencies.min() ?? 0
             jitter = latencies.count > 1 ? (latencies.max()! - latencies.min()!) : 0
         } else {
-            progress("出口测速平台：Cloudflare（\(country) 出口就近）· 测延迟…")
+            progress("出口测速平台：Fast.com（\(country) 出口就近）· 测延迟…")
             (latency, jitter) = try await measureLatency(domestic: false)
             live("latency", latency)
             live("jitter", jitter)
-            progress("出口测速平台：Cloudflare（\(country) 出口就近）· 测下载…")
-            download = try await measureDownload { liveMbps in
-                live("download", liveMbps)
-                progress(String(format: "出口测速平台：Cloudflare · 下载 %.1f Mbps", liveMbps))
+            progress("出口测速平台：Fast.com（\(country) 出口就近）· 测下载…")
+            do {
+                download = try await measureFastDownload { liveMbps in
+                    live("download", liveMbps)
+                    progress(String(format: "出口测速平台：Fast.com · 下载 %.1f Mbps", liveMbps))
+                }
+            } catch {
+                progress("Fast.com 不可用，改用 Cloudflare 测下载…")
+                download = try await measureDownload { liveMbps in
+                    live("download", liveMbps)
+                    progress(String(format: "出口测速平台：Cloudflare · 下载 %.1f Mbps", liveMbps))
+                }
             }
         }
 
-        progress(domestic ? "测上传（Cloudflare）…" : "出口测速平台：Cloudflare · 测上传…")
-        let upload = (try? await measureUpload { liveMbps in
-            live("upload", liveMbps)
-            progress(String(format: "上传 %.1f Mbps", liveMbps))
-        }) ?? 0
+        progress(domestic ? "测上传（Cloudflare）…" : "出口测速平台：Fast.com · 测上传…")
+        let upload: Double
+        if domestic {
+            upload = (try? await measureUpload { liveMbps in
+                live("upload", liveMbps)
+                progress(String(format: "上传 %.1f Mbps", liveMbps))
+            }) ?? 0
+        } else {
+            do {
+                upload = try await measureFastUpload { liveMbps in
+                    live("upload", liveMbps)
+                    progress(String(format: "出口测速平台：Fast.com · 上传 %.1f Mbps", liveMbps))
+                }
+            } catch {
+                progress("Fast.com 不可用，改用 Cloudflare 测上传…")
+                upload = (try? await measureUpload { liveMbps in
+                    live("upload", liveMbps)
+                    progress(String(format: "出口测速平台：Cloudflare · 上传 %.1f Mbps", liveMbps))
+                }) ?? 0
+            }
+        }
 
         return SpeedResult(
             downloadMbps: download,
@@ -401,7 +425,7 @@ enum SpeedService {
             jitterMs: jitter,
             serverLabel: domestic
                 ? "国内直连 · \(region) \(carrierName(isp))本省优先节点，上传：Cloudflare"
-                : "国外出口（\(country)）· Cloudflare 出口就近",
+                : "国外出口（\(country)）· Fast.com 出口就近",
             sourceLines: sourceLines,
             testedAt: Date()
         )
@@ -817,6 +841,76 @@ enum SpeedService {
         }
         let jitter = diffs.isEmpty ? 0 : diffs.reduce(0, +) / Double(diffs.count)
         return (median, jitter)
+    }
+
+        /// Fast.com 就近节点 URL：解析首页脚本取令牌，再向 api.fast.com 取节点；失败由调用方回退 Cloudflare。
+    private static func fastTargetURL() async throws -> String {
+        let html = String(data: try await Network.get("https://fast.com"), encoding: .utf8) ?? ""
+        guard let jsRange = html.range(of: "app-[a-z0-9]+\\.js", options: .regularExpression) else {
+            throw ServiceError.badResponse("Fast.com 页面解析失败")
+        }
+        let js = String(data: try await Network.get("https://fast.com/" + String(html[jsRange])), encoding: .utf8) ?? ""
+        guard let tokenRange = js.range(of: "token:\\s*\"[A-Za-z0-9]+\"", options: .regularExpression) else {
+            throw ServiceError.badResponse("Fast.com 令牌解析失败")
+        }
+        let token = js[tokenRange].filter { $0.isLetter || $0.isNumber }.dropFirst(5)
+        struct FastResponse: Decodable {
+            struct Target: Decodable { let url: String }
+            let targets: [Target]
+        }
+        let api = "https://api.fast.com/netflix/speedtest/v2?https=true&token=\(token)&urlCount=5"
+        let decoded = try JSONDecoder().decode(FastResponse.self, from: try await Network.get(api))
+        guard let target = decoded.targets.first else {
+            throw ServiceError.badResponse("Fast.com 无可用节点")
+        }
+        return target.url
+    }
+
+    /// Fast.com 出口下载测速：取就近节点后多连接下载；失败由调用方回退 Cloudflare。
+    private static func measureFastDownload(live: @escaping (Double) -> Void = { _ in }) async throws -> Double {
+        let (_, mbps) = try await measureSource(try await fastTargetURL(), live: live)
+        guard mbps > 0 else { throw ServiceError.badResponse("Fast.com 下载为 0") }
+        return mbps
+    }
+
+    /// Fast.com 出口上传测速：向就近节点 POST 1MB 小块连续上传约 8 秒；失败由调用方回退 Cloudflare。
+    private static func measureFastUpload(live: @escaping (Double) -> Void = { _ in }) async throws -> Double {
+        guard let url = URL(string: try await fastTargetURL()) else { throw ServiceError.badURL }
+        let chunk = 1_000_000
+        let start = Date()
+        var totalBytes = 0
+        while Date().timeIntervalSince(start) < 8 {
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+            let body = Data(repeating: 0, count: chunk)
+            var lastError: Error?
+            var uploaded = false
+            for _ in 0..<3 {
+                do {
+                    let (_, response) = try await Network.session.upload(for: request, from: body)
+                    if let http = response as? HTTPURLResponse, http.statusCode != 200 {
+                        throw ServiceError.badResponse("Fast.com 上传返回 HTTP \(http.statusCode)")
+                    }
+                    uploaded = true
+                    break
+                } catch {
+                    lastError = error
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                }
+            }
+            if !uploaded, let lastError = lastError { throw lastError }
+            totalBytes += chunk
+            let elapsed = Date().timeIntervalSince(start)
+            if elapsed > 0 { live(Double(totalBytes) * 8 / elapsed / 1_000_000) }
+            if totalBytes >= 8_000_000 { break }
+        }
+        let elapsed = Date().timeIntervalSince(start)
+        guard elapsed > 0 else { throw ServiceError.badResponse("Fast.com 上传为 0") }
+        let mbps = Double(totalBytes) * 8 / elapsed / 1_000_000
+        guard mbps > 0 else { throw ServiceError.badResponse("Fast.com 上传为 0") }
+        live(mbps)
+        return mbps
     }
 
     private static func measureDownload(live: @escaping (Double) -> Void = { _ in }) async throws -> Double {
