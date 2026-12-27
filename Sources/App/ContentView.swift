@@ -169,21 +169,6 @@ struct ContentView: View {
                 .padding(20)
             }
         }
-        .overlay {
-            if showGauge {
-                SpeedGaugeView(
-                    download: Double(webValue("下载") ?? "") ?? 0,
-                    upload: Double(webValue("上传") ?? "") ?? 0,
-                    latency: Double(webValue("时延") ?? "") ?? 0,
-                    jitter: Double(webValue("抖动") ?? "") ?? 0,
-                    ip: vm.checkResult?.ip ?? "",
-                    carrier: vm.checkResult?.isp ?? "",
-                    node: gaugeNode,
-                    status: webSpeedResult.isEmpty ? "国内直连测速中…" : webSpeedResult,
-                    samples: gaugeSamples,
-                    onClose: { showGauge = false })
-            }
-        }
         .preferredColorScheme(.dark)
         .onChange(of: vm.checkResult?.ip) { newIP in
                 if let newIP = newIP, newIP != pingIPForIP {
@@ -436,6 +421,19 @@ struct ContentView: View {
                 Text(webSpeedResult)
                     .font(.subheadline).foregroundColor(.cyan)
                     .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if showGauge {
+                SpeedGaugeView(
+                    download: Double(webValue("下载") ?? "") ?? 0,
+                    upload: Double(webValue("上传") ?? "") ?? 0,
+                    latency: Double(webValue("时延") ?? "") ?? 0,
+                    jitter: Double(webValue("抖动") ?? "") ?? 0,
+                    ip: vm.checkResult?.ip ?? "",
+                    carrier: vm.checkResult?.isp ?? "",
+                    node: gaugeNode,
+                    status: webSpeedResult.isEmpty ? "国内直连测速中…" : webSpeedResult,
+                    samples: gaugeSamples,
+                    onClose: { showGauge = false })
             }
             HStack(spacing: 12) {
                 metric("下载", exitText(speed?.downloadMbps, "download"), "Mbps", "arrow.down.circle.fill", .cyan, webValue("下载"))
@@ -956,10 +954,7 @@ struct SpeedGaugeView: View {
     }
 
     var body: some View {
-        ZStack {
-            Color(red: 0.02, green: 0.03, blue: 0.09).ignoresSafeArea()
-            ScrollView {
-                VStack(spacing: 18) {
+        VStack(spacing: 14) {
                     HStack {
                         Text("国内直连测速").font(.headline).foregroundColor(.white)
                         Spacer()
@@ -984,23 +979,23 @@ struct SpeedGaugeView: View {
                             Text("\(Int(tick))")
                                 .font(.subheadline)
                                 .foregroundColor(tick <= download ? Color(red: 0.05, green: 0.95, blue: 0.85) : .white.opacity(0.85))
-                                .offset(x: cos(angle) * 118, y: sin(angle) * 118)
+                                .offset(x: cos(angle) * 100, y: sin(angle) * 100)
                         }
                         Rectangle()
                             .fill(Color(red: 0.05, green: 0.95, blue: 0.85))
-                            .frame(width: 5, height: 62)
-                            .offset(y: -72)
+                            .frame(width: 5, height: 52)
+                            .offset(y: -60)
                             .rotationEffect(.degrees(-135 + 270 * fraction(download)))
                             .animation(.easeOut(duration: 0.4), value: download)
                         VStack(spacing: 2) {
                             Text(String(format: "%.2f", download))
-                                .font(.system(size: 44, weight: .bold, design: .rounded))
+                                .font(.system(size: 36, weight: .bold, design: .rounded))
                                 .foregroundColor(.white)
                             Text("Mbps").font(.title3).foregroundColor(.white.opacity(0.85))
                         }
                         .offset(y: 34)
                     }
-                    .frame(width: 300, height: 300)
+                    .frame(width: 256, height: 256)
 
                     VStack(alignment: .leading, spacing: 14) {
                         HStack {
@@ -1040,9 +1035,9 @@ struct SpeedGaugeView: View {
                         }
                     }
                 }
-                .padding(20)
-            }
-        }
+        .padding(14)
+        .background(Color(red: 0.02, green: 0.03, blue: 0.09))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
     private var curve: some View {
