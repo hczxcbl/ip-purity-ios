@@ -18,7 +18,7 @@ enum ServiceError: LocalizedError {
 enum Network {
     static let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 10
+        config.timeoutIntervalForRequest = 5
         config.timeoutIntervalForResource = 60
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         return URLSession(configuration: config)
@@ -39,7 +39,7 @@ enum Network {
             } catch let error as URLError {
                 lastError = error
                 if attempt < 1 {
-                    try? await Task.sleep(nanoseconds: 800_000_000)
+                    try? await Task.sleep(nanoseconds: 300_000_000)
                 }
             }
         }
@@ -253,7 +253,9 @@ enum IPService {
             let hosting: Bool?
             let mobile: Bool?
         }
-        if let data = try? await Network.get("http://ip-api.com/json/\(base.ip)?fields=status,proxy,hosting,mobile"),
+        async let ipApiData = try? await Network.get("http://ip-api.com/json/\(base.ip)?fields=status,proxy,hosting,mobile")
+        async let ipapiIsData = try? await Network.get("https://api.ipapi.is/?q=\(base.ip)")
+        if let data = await ipApiData,
            let api = try? JSONDecoder().decode(IPApi.self, from: data),
            api.status == "success" {
             sources += 1
@@ -288,7 +290,7 @@ enum IPService {
                 case isBogon = "is_bogon"
             }
         }
-        if let data = try? await Network.get("https://api.ipapi.is/?q=\(base.ip)"),
+        if let data = await ipapiIsData,
            let api = try? JSONDecoder().decode(IPApiIs.self, from: data),
            api.company != nil || api.asn != nil {
             sources += 1
