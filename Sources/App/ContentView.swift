@@ -986,16 +986,16 @@ struct SpeedGaugeView: View {
                             .stroke(Color.white.opacity(0.18), style: StrokeStyle(lineWidth: 16, lineCap: .round))
                             .rotationEffect(.degrees(135))
                         Circle()
-                            .trim(from: 0, to: 0.75 * fraction(download))
+                            .trim(from: 0, to: 0.75 * fraction(current))
                             .stroke(Color(red: 0.05, green: 0.95, blue: 0.85),
                                     style: StrokeStyle(lineWidth: 16, lineCap: .round))
                             .rotationEffect(.degrees(135))
-                            .animation(.easeOut(duration: 0.4), value: download)
+                            .animation(.easeOut(duration: 0.25), value: current)
                         ForEach(ticks, id: \.self) { tick in
                             let angle = (135 + 270 * fraction(tick)) * Double.pi / 180
                             Text("\(Int(tick))")
                                 .font(.subheadline)
-                                .foregroundColor(tick <= download ? Color(red: 0.05, green: 0.95, blue: 0.85) : .white.opacity(0.85))
+                                .foregroundColor(tick <= current ? Color(red: 0.05, green: 0.95, blue: 0.85) : .white.opacity(0.85))
                                 .offset(x: cos(angle) * 80, y: sin(angle) * 80)
                         }
                         Rectangle()
@@ -1003,7 +1003,7 @@ struct SpeedGaugeView: View {
                             .frame(width: 5, height: 46)
                             .offset(y: -52)
                             .rotationEffect(.degrees(-135 + 270 * fraction(current)))
-                            .animation(.easeOut(duration: 0.4), value: download)
+                            .animation(.easeOut(duration: 0.25), value: current)
                         VStack(spacing: 2) {
                             Text(String(format: "%.2f", current))
                                 .font(.system(size: 34, weight: .bold, design: .rounded))
