@@ -437,6 +437,7 @@ struct ContentView: View {
             }
             if showGauge {
                 SpeedGaugeView(
+                    phase: gaugeFinished ? "完成" : ((Double(webValue("上传") ?? "") ?? 0) > 0 ? "上传" : "下载"),
                     current: gaugeFinished ? 0 : ((Double(webValue("上传") ?? "") ?? 0) > 0 ? (Double(webValue("上传") ?? "") ?? 0) : (Double(webValue("下载") ?? "") ?? 0)),
                     download: Double(webValue("下载") ?? "") ?? 0,
                     upload: Double(webValue("上传") ?? "") ?? 0,
@@ -952,6 +953,7 @@ struct PingIPWebView: UIViewRepresentable {
 
 // MARK: - 国内直连测速表（按测速网表盘样式移植，数据来自内部测速网测速）
 struct SpeedGaugeView: View {
+    let phase: String
     let current: Double
     let download: Double
     let upload: Double
@@ -1005,6 +1007,8 @@ struct SpeedGaugeView: View {
                             .rotationEffect(.degrees(-135 + 270 * fraction(current)))
                             .animation(.easeOut(duration: 0.25), value: current)
                         VStack(spacing: 2) {
+                            Text(phase).font(.headline.bold())
+                                .foregroundColor(phase == "上传" ? .purple : Color(red: 0.05, green: 0.95, blue: 0.85))
                             Text(String(format: "%.2f", current))
                                 .font(.system(size: 34, weight: .bold, design: .rounded))
                                 .foregroundColor(.white)
