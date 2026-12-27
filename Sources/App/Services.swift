@@ -333,7 +333,8 @@ enum SpeedService {
         var sourceLines: [String] = []
         let latency: Double
         let jitter: Double
-        let download: Double
+        var download: Double = 0
+        var exitUpload: Double? = nil
         if domestic {
             // 国内直连：按运营商匹配 Speedtest 国内节点，后台测 3 个，不跳转
             let carrier = carrierName(isp)
@@ -377,45 +378,57 @@ enum SpeedService {
             latency = latencies.min() ?? 0
             jitter = latencies.count > 1 ? (latencies.max()! - latencies.min()!) : 0
         } else {
-            progress("出口测速平台：Fast.com（\(country) 出口就近）· 测延迟…")
+            progress("出口测速（" + country + " 出口就近）· 测延迟…")
             (latency, jitter) = try await measureLatency(domestic: false)
             live("latency", latency)
             live("jitter", jitter)
-            progress("出口测速平台：Fast.com（\(country) 出口就近）· 测下载…")
-            do {
-                download = try await measureFastDownload { liveMbps in
-                    live("download", liveMbps)
-                    progress(String(format: "出口测速平台：Fast.com · 下载 %.1f Mbps", liveMbps))
-                }
-            } catch {
-                progress("Fast.com 不可用，改用 Cloudflare 测下载…")
-                download = try await measureDownload { liveMbps in
-                    live("download", liveMbps)
-                    progress(String(format: "出口测速平台：Cloudflare · 下载 %.1f Mbps", liveMbps))
+
+            // 三个出口测速平台依次测下载和上传，结果逐行写入 sourceLines 对比显示
+            func measurePlatform(_ name: String,
+                                 download measureDown: @escaping (@escaping (Double) -> Void) async throws -> Double,
+                                 upload measureUp: @escaping (@escaping (Double) -> Void) async throws -> Double) async -> ((Double, Double)?, String) {
+                progress("出口测速平台：" + name + " · 测下载…")
+                do {
+                    let down = try await measureDown { liveMbps in
+                        live("download", liveMbps)
+                        progress(String(format: "出口测速平台：%@ · 下载 %.1f Mbps", name, liveMbps))
+                    }
+                    progress("出口测速平台：" + name + " · 测上传…")
+                    let up = try await measureUp { liveMbps in
+                        live("upload", liveMbps)
+                        progress(String(format: "出口测速平台：%@ · 上传 %.1f Mbps", name, liveMbps))
+                    }
+                    let line = String(format: "%@：下载 %.1f Mbps · 上传 %.1f Mbps", name, down, up)
+                    return ((down, up), line)
+                } catch {
+                    return (nil, name + "：测速失败")
                 }
             }
+
+            let fastRun = await measurePlatform("Fast.com", download: measureFastDownload, upload: measureFastUpload)
+            sourceLines.append(fastRun.1)
+            let cloudflareRun = await measurePlatform("Cloudflare", download: measureDownload, upload: measureUpload)
+            sourceLines.append(cloudflareRun.1)
+            let ooklaRun = await measurePlatform("Ookla", download: measureOoklaDownload, upload: measureOoklaUpload)
+            sourceLines.append(ooklaRun.1)
+            _ = ooklaRun.0
+            // 主结果用 Fast.com，Fast 失败用 Cloudflare
+            let main = fastRun.0 ?? cloudflareRun.0 ?? (0, 0)
+            download = main.0
+            exitUpload = main.1
+            live("download", download)
+            live("upload", main.1)
         }
 
-        progress(domestic ? "测上传（Cloudflare）…" : "出口测速平台：Fast.com · 测上传…")
         let upload: Double
         if domestic {
+            progress("测上传（Cloudflare）…")
             upload = (try? await measureUpload { liveMbps in
                 live("upload", liveMbps)
                 progress(String(format: "上传 %.1f Mbps", liveMbps))
             }) ?? 0
         } else {
-            do {
-                upload = try await measureFastUpload { liveMbps in
-                    live("upload", liveMbps)
-                    progress(String(format: "出口测速平台：Fast.com · 上传 %.1f Mbps", liveMbps))
-                }
-            } catch {
-                progress("Fast.com 不可用，改用 Cloudflare 测上传…")
-                upload = (try? await measureUpload { liveMbps in
-                    live("upload", liveMbps)
-                    progress(String(format: "出口测速平台：Cloudflare · 上传 %.1f Mbps", liveMbps))
-                }) ?? 0
-            }
+            upload = exitUpload ?? 0
         }
 
         return SpeedResult(
@@ -425,7 +438,7 @@ enum SpeedService {
             jitterMs: jitter,
             serverLabel: domestic
                 ? "国内直连 · \(region) \(carrierName(isp))本省优先节点，上传：Cloudflare"
-                : "国外出口（\(country)）· Fast.com 出口就近",
+                : "国外出口（\(country)）· Fast.com / Cloudflare / Ookla 对比",
             sourceLines: sourceLines,
             testedAt: Date()
         )
@@ -909,6 +922,74 @@ enum SpeedService {
         guard elapsed > 0 else { throw ServiceError.badResponse("Fast.com 上传为 0") }
         let mbps = Double(totalBytes) * 8 / elapsed / 1_000_000
         guard mbps > 0 else { throw ServiceError.badResponse("Fast.com 上传为 0") }
+        live(mbps)
+        return mbps
+    }
+
+    /// Ookla Speedtest 就近节点上传地址：向官方节点接口取第一个节点，形如 http://host:8080/speedtest/upload.php。
+    private static func ooklaUploadURL() async throws -> String {
+        guard let url = URL(string: "https://www.speedtest.net/api/js/servers?engine=js&limit=5") else { throw ServiceError.badURL }
+        var request = URLRequest(url: url)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await Network.session.data(for: request)
+        if let http = response as? HTTPURLResponse, http.statusCode != 200 {
+            throw ServiceError.badResponse("Ookla 节点接口返回 HTTP " + String(http.statusCode))
+        }
+        struct OoklaServer: Decodable { let url: String }
+        let servers = try JSONDecoder().decode([OoklaServer].self, from: data)
+        guard let first = servers.first, first.url.contains("upload.php") else {
+            throw ServiceError.badResponse("Ookla 无可用节点")
+        }
+        return first.url
+    }
+
+    /// Ookla 出口下载测速：下载地址由 upload.php 换成 random4000x4000.jpg，多连接下载。
+    private static func measureOoklaDownload(live: @escaping (Double) -> Void = { _ in }) async throws -> Double {
+        let uploadURL = try await ooklaUploadURL()
+        let downloadURL = uploadURL.replacingOccurrences(of: "upload.php", with: "random4000x4000.jpg")
+        let (_, mbps) = try await measureSource(downloadURL, live: live)
+        guard mbps > 0 else { throw ServiceError.badResponse("Ookla 下载为 0") }
+        return mbps
+    }
+
+    /// Ookla 出口上传测速：向 upload.php POST 1MB 小块连续上传约 8 秒，逻辑同 Cloudflare 上传。
+    private static func measureOoklaUpload(live: @escaping (Double) -> Void = { _ in }) async throws -> Double {
+        guard let url = URL(string: try await ooklaUploadURL()) else { throw ServiceError.badURL }
+        let chunk = 1_000_000
+        let start = Date()
+        var totalBytes = 0
+        while Date().timeIntervalSince(start) < 8 {
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+            let body = Data(repeating: 0, count: chunk)
+            var lastError: Error?
+            var uploaded = false
+            for _ in 0..<3 {
+                do {
+                    let (_, response) = try await Network.session.upload(for: request, from: body)
+                    if let http = response as? HTTPURLResponse, http.statusCode != 200 {
+                        throw ServiceError.badResponse("Ookla 上传返回 HTTP " + String(http.statusCode))
+                    }
+                    uploaded = true
+                    break
+                } catch {
+                    lastError = error
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                }
+            }
+            if !uploaded, let lastError = lastError { throw lastError }
+            totalBytes += chunk
+            let elapsed = Date().timeIntervalSince(start)
+            if elapsed > 0 { live(Double(totalBytes) * 8 / elapsed / 1_000_000) }
+            if totalBytes >= 8_000_000 { break }
+        }
+        let elapsed = Date().timeIntervalSince(start)
+        guard elapsed > 0, totalBytes > 0 else { throw ServiceError.badResponse("Ookla 上传为 0") }
+        let mbps = Double(totalBytes) * 8 / elapsed / 1_000_000
+        guard mbps > 0 else { throw ServiceError.badResponse("Ookla 上传为 0") }
         live(mbps)
         return mbps
     }
