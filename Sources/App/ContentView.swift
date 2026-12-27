@@ -117,6 +117,8 @@ final class ViewModel: ObservableObject {
 struct ContentView: View {
     @StateObject private var vm = ViewModel()
     @State private var showWebSpeed = false
+    @State private var showGauge = false
+    @State private var gaugeSamples: [Double] = []
     @State private var webSpeedResult = ""
     @State private var speedPhase = ""
     @State private var showLocalIP = false
@@ -167,6 +169,21 @@ struct ContentView: View {
                 .padding(20)
             }
         }
+        .overlay {
+            if showGauge {
+                SpeedGaugeView(
+                    download: Double(webValue("下载") ?? "") ?? 0,
+                    upload: Double(webValue("上传") ?? "") ?? 0,
+                    latency: Double(webValue("时延") ?? "") ?? 0,
+                    jitter: Double(webValue("抖动") ?? "") ?? 0,
+                    ip: vm.checkResult?.ip ?? "",
+                    carrier: vm.checkResult?.isp ?? "",
+                    node: gaugeNode,
+                    status: webSpeedResult.isEmpty ? "国内直连测速中…" : webSpeedResult,
+                    samples: gaugeSamples,
+                    onClose: { showGauge = false })
+            }
+        }
         .preferredColorScheme(.dark)
         .onChange(of: vm.checkResult?.ip) { newIP in
                 if let newIP = newIP, newIP != pingIPForIP {
@@ -179,6 +196,10 @@ struct ContentView: View {
                 if !value.isEmpty && value != "查询中…" { showPingIP = false }
             }
             .onChange(of: webSpeedResult) { newValue in
+            if let value = Double(webValue("下载") ?? ""), value > 0 {
+                gaugeSamples.append(value)
+                if gaugeSamples.count > 80 { gaugeSamples.removeFirst() }
+            }
             if newValue.hasPrefix("国内直连结果") || newValue.hasPrefix("测速网测速失败") { showWebSpeed = false }
         }
         .task {
@@ -330,8 +351,22 @@ struct ContentView: View {
         }
     }
 
+    private var gaugeNode: String {
+        if let range = webSpeedResult.range(of: "节点 ") {
+            let tail = webSpeedResult[range.upperBound...]
+            return String(tail.prefix(while: { $0 != " " && $0 != "·" }))
+        }
+        if let start = webSpeedResult.range(of: "测速网 · "),
+           let end = webSpeedResult.range(of: "）", range: start.upperBound..<webSpeedResult.endIndex) {
+            return String(webSpeedResult[start.upperBound..<end.lowerBound])
+        }
+        return ""
+    }
+
     private func runWebSpeedAndWait() async {
         webSpeedResult = "国内直连测速中 · 正在连接测速网节点…"
+        gaugeSamples = []
+        showGauge = true
         showWebSpeed = true
         var waited = 0
         while showWebSpeed && waited < 220 {
@@ -896,5 +931,136 @@ struct PingIPWebView: UIViewRepresentable {
             }
             parent.result = parts.isEmpty ? "已查询（未解析到类型）" : parts.joined(separator: " · ")
         }
+    }
+}
+
+
+// MARK: - 国内直连测速表（按测速网表盘样式移植，数据来自内部测速网测速）
+struct SpeedGaugeView: View {
+    let download: Double
+    let upload: Double
+    let latency: Double
+    let jitter: Double
+    let ip: String
+    let carrier: String
+    let node: String
+    let status: String
+    let samples: [Double]
+    let onClose: () -> Void
+
+    private let ticks: [Double] = [0, 5, 10, 25, 50, 100, 150, 300, 500]
+
+    private func fraction(_ value: Double) -> Double {
+        let clamped = min(max(value, 0), 500)
+        return log10(1 + clamped) / log10(501)
+    }
+
+    var body: some View {
+        ZStack {
+            Color(red: 0.02, green: 0.03, blue: 0.09).ignoresSafeArea()
+            ScrollView {
+                VStack(spacing: 18) {
+                    HStack {
+                        Text("国内直连测速").font(.headline).foregroundColor(.white)
+                        Spacer()
+                        Button("关闭") { onClose() }.foregroundColor(.cyan)
+                    }
+                    Text(status).font(.subheadline).foregroundColor(.cyan)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                    ZStack {
+                        Circle()
+                            .trim(from: 0, to: 0.75)
+                            .stroke(Color.white.opacity(0.18), style: StrokeStyle(lineWidth: 16, lineCap: .round))
+                            .rotationEffect(.degrees(135))
+                        Circle()
+                            .trim(from: 0, to: 0.75 * fraction(download))
+                            .stroke(Color(red: 0.05, green: 0.95, blue: 0.85),
+                                    style: StrokeStyle(lineWidth: 16, lineCap: .round))
+                            .rotationEffect(.degrees(135))
+                            .animation(.easeOut(duration: 0.4), value: download)
+                        ForEach(ticks, id: \.self) { tick in
+                            let angle = (135 + 270 * fraction(tick)) * Double.pi / 180
+                            Text("\(Int(tick))")
+                                .font(.subheadline)
+                                .foregroundColor(tick <= download ? Color(red: 0.05, green: 0.95, blue: 0.85) : .white.opacity(0.85))
+                                .offset(x: cos(angle) * 118, y: sin(angle) * 118)
+                        }
+                        Rectangle()
+                            .fill(Color(red: 0.05, green: 0.95, blue: 0.85))
+                            .frame(width: 5, height: 62)
+                            .offset(y: -72)
+                            .rotationEffect(.degrees(-135 + 270 * fraction(download)))
+                            .animation(.easeOut(duration: 0.4), value: download)
+                        VStack(spacing: 2) {
+                            Text(String(format: "%.2f", download))
+                                .font(.system(size: 44, weight: .bold, design: .rounded))
+                                .foregroundColor(.white)
+                            Text("Mbps").font(.title3).foregroundColor(.white.opacity(0.85))
+                        }
+                        .offset(y: 34)
+                    }
+                    .frame(width: 300, height: 300)
+
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack {
+                            Text("下载 / Mbps").foregroundColor(.white.opacity(0.6))
+                            Spacer()
+                            Text(String(format: "%.2f", download)).foregroundColor(Color(red: 0.05, green: 0.95, blue: 0.85))
+                                .font(.title3.bold())
+                        }
+                        curve
+                        HStack {
+                            Text("上传 / Mbps").foregroundColor(.white.opacity(0.6))
+                            Spacer()
+                            Text(upload > 0 ? String(format: "%.2f", upload) : "-")
+                                .foregroundColor(.white).font(.title3.bold())
+                        }
+                        HStack {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("时延 / ms").foregroundColor(.white.opacity(0.6))
+                                Text(latency > 0 ? "\(Int(latency))" : "-").foregroundColor(.white).font(.title3.bold())
+                            }
+                            Spacer()
+                            VStack(alignment: .trailing, spacing: 4) {
+                                Text("抖动 / ms").foregroundColor(.white.opacity(0.6))
+                                Text(jitter > 0 ? String(format: "%.2f", jitter) : "-").foregroundColor(.white).font(.title3.bold())
+                            }
+                        }
+                        HStack(alignment: .top) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(ip.isEmpty ? "-" : ip).foregroundColor(.white).font(.headline)
+                                Text(carrier.isEmpty ? "国内直连" : carrier).foregroundColor(.white.opacity(0.7))
+                            }
+                            Spacer()
+                            VStack(alignment: .trailing, spacing: 4) {
+                                Text(node.isEmpty ? "正在连接节点…" : node).foregroundColor(.cyan).font(.headline)
+                                Text("测速网节点").foregroundColor(.white.opacity(0.7))
+                            }
+                        }
+                    }
+                }
+                .padding(20)
+            }
+        }
+    }
+
+    private var curve: some View {
+        GeometryReader { geo in
+            Path { path in
+                guard samples.count > 1 else { return }
+                let maxValue = max(samples.max() ?? 1, 1)
+                for (index, value) in samples.enumerated() {
+                    let x = geo.size.width * CGFloat(index) / CGFloat(samples.count - 1)
+                    let y = geo.size.height - geo.size.height * CGFloat(value / maxValue) * 0.9 - 2
+                    if index == 0 { path.move(to: CGPoint(x: x, y: y)) }
+                    else { path.addLine(to: CGPoint(x: x, y: y)) }
+                }
+            }
+            .stroke(Color(red: 0.05, green: 0.95, blue: 0.85), lineWidth: 2)
+        }
+        .frame(height: 64)
+        .background(Color.white.opacity(0.04))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
     }
 }
