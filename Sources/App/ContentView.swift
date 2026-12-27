@@ -119,6 +119,7 @@ struct ContentView: View {
     @State private var showWebSpeed = false
     @State private var showGauge = false
     @State private var gaugeSamples: [Double] = []
+    @State private var gaugeUploadSamples: [Double] = []
     @State private var webSpeedResult = ""
     @State private var speedPhase = ""
     @State private var showLocalIP = false
@@ -184,6 +185,10 @@ struct ContentView: View {
             if let value = Double(webValue("下载") ?? ""), value > 0 {
                 gaugeSamples.append(value)
                 if gaugeSamples.count > 80 { gaugeSamples.removeFirst() }
+            }
+            if let value = Double(webValue("上传") ?? ""), value > 0 {
+                gaugeUploadSamples.append(value)
+                if gaugeUploadSamples.count > 80 { gaugeUploadSamples.removeFirst() }
             }
             if newValue.hasPrefix("国内直连结果") || newValue.hasPrefix("测速网测速失败") {
                 showWebSpeed = false
@@ -355,6 +360,7 @@ struct ContentView: View {
     private func runWebSpeedAndWait() async {
         webSpeedResult = "国内直连测速中 · 正在连接测速网节点…"
         gaugeSamples = []
+        gaugeUploadSamples = []
         showGauge = true
         showWebSpeed = true
         var waited = 0
@@ -437,6 +443,7 @@ struct ContentView: View {
                     node: gaugeNode,
                     status: webSpeedResult.isEmpty ? "国内直连测速中…" : webSpeedResult,
                     samples: gaugeSamples,
+                    uploadSamples: gaugeUploadSamples,
                     onClose: { showGauge = false })
             }
             if !showGauge {
@@ -950,6 +957,7 @@ struct SpeedGaugeView: View {
     let node: String
     let status: String
     let samples: [Double]
+    let uploadSamples: [Double]
     let onClose: () -> Void
 
     private let ticks: [Double] = [0, 5, 10, 25, 50, 100, 150, 300, 500]
@@ -1015,6 +1023,15 @@ struct SpeedGaugeView: View {
                             Text(upload > 0 ? String(format: "%.2f", upload) : "-")
                                 .foregroundColor(.white).font(.headline.bold())
                         }
+                        uploadCurve
+                        HStack {
+                            Text("下载带宽").font(.footnote).foregroundColor(.white.opacity(0.6))
+                            Text(String(format: "%.2f Mbps", download)).font(.headline.bold())
+                                .foregroundColor(Color(red: 0.05, green: 0.95, blue: 0.85))
+                            Spacer()
+                            Text("上传带宽").font(.footnote).foregroundColor(.white.opacity(0.6))
+                            Text(String(format: "%.2f Mbps", upload)).font(.headline.bold()).foregroundColor(.purple)
+                        }
                         HStack {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("时延 / ms").font(.footnote).foregroundColor(.white.opacity(0.6))
@@ -1058,6 +1075,25 @@ struct SpeedGaugeView: View {
                 }
             }
             .stroke(Color(red: 0.05, green: 0.95, blue: 0.85), lineWidth: 2)
+        }
+        .frame(height: 48)
+        .background(Color.white.opacity(0.04))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+    }
+
+    private var uploadCurve: some View {
+        GeometryReader { geo in
+            Path { path in
+                guard uploadSamples.count > 1 else { return }
+                let maxValue = max(uploadSamples.max() ?? 1, 1)
+                for (index, value) in uploadSamples.enumerated() {
+                    let x = geo.size.width * CGFloat(index) / CGFloat(uploadSamples.count - 1)
+                    let y = geo.size.height - geo.size.height * CGFloat(value / maxValue) * 0.9 - 2
+                    if index == 0 { path.move(to: CGPoint(x: x, y: y)) }
+                    else { path.addLine(to: CGPoint(x: x, y: y)) }
+                }
+            }
+            .stroke(Color.purple, lineWidth: 2)
         }
         .frame(height: 48)
         .background(Color.white.opacity(0.04))
