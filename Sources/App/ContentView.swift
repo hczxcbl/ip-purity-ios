@@ -185,7 +185,11 @@ struct ContentView: View {
                 gaugeSamples.append(value)
                 if gaugeSamples.count > 80 { gaugeSamples.removeFirst() }
             }
-            if newValue.hasPrefix("国内直连结果") || newValue.hasPrefix("测速网测速失败") { showWebSpeed = false }
+            if newValue.hasPrefix("国内直连结果") || newValue.hasPrefix("测速网测速失败") {
+                showWebSpeed = false
+                // 测完停留 2.5 秒看清结果，然后自动关闭测速表
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { showGauge = false }
+            }
         }
         .task {
             vm.refreshLocalIPs()
