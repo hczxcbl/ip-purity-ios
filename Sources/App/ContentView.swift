@@ -689,12 +689,15 @@ struct SpeedWebView: UIViewRepresentable {
                     if (el.click) el.click();
                   }
                 });
-                var closers = document.querySelectorAll('[class*="close"], [class*="Close"]');
-                Array.prototype.forEach.call(closers, function(el){
-                  var r = el.getBoundingClientRect();
-                  if (r.width > 0 && r.width < 80 && r.height > 0 && r.height < 80 && el.click) el.click();
-                });
                 var text = document.body ? document.body.innerText : '';
+                var alreadyStarted = text.indexOf('正在连接测速节点') >= 0 || text.indexOf('下载 / Mbps') >= 0 || text.indexOf('下载/Mbps') >= 0;
+                if (!alreadyStarted) {
+                  var closers = document.querySelectorAll('[class*="close"], [class*="Close"]');
+                  Array.prototype.forEach.call(closers, function(el){
+                    var r = el.getBoundingClientRect();
+                    if (r.width > 0 && r.width < 80 && r.height > 0 && r.height < 80 && el.click) el.click();
+                  });
+                }
                 var started = text.indexOf('正在连接测速节点') >= 0 || text.indexOf('下载 / Mbps') >= 0 || text.indexOf('下载/Mbps') >= 0;
                 // 每 2 秒点一次测速大圆，直到真正开始（最多点约 60 秒）
                 if (!started && !popup && tick % 4 === 0) {
@@ -761,9 +764,18 @@ struct SpeedWebView: UIViewRepresentable {
             // 最终结果：下载 / Mbps 使用流量xxM 145.89
             let downFinal = capture("下载\\s*/\\s*Mbps\\s*使用流量\\s*[0-9.]+M\\s*([0-9]+(\\.[0-9]+)?)")
             let upFinal = capture("上传\\s*/\\s*Mbps\\s*使用流量\\s*[0-9.]+M\\s*([0-9]+(\\.[0-9]+)?)")
-            if let down = downFinal, let up = upFinal {
+            // 浏览器版测速网常常测不了上传（页面明说「上传速度无法测试」），
+            // 这时下载测完就是最终结果，不能一直等一个永远不会出现的上传数值，
+            // 否则界面会停在下载爬升途中的中间值，看起来比网站单独测慢很多。
+            let uploadUnavailable = text.contains("上传速度无法测试") || text.contains("由于浏览器限制")
+            if let down = downFinal, upFinal != nil || uploadUnavailable {
                 finished = true
-                var parts = ["下载 \(down) Mbps", "上传 \(up) Mbps"]
+                var parts = ["下载 \(down) Mbps"]
+                if let up = upFinal {
+                    parts.append("上传 \(up) Mbps")
+                } else {
+                    parts.append("上传 0 Mbps（测速网浏览器版无法测上传）")
+                }
                 if let ping = capture("时延\\s*/\\s*ms\\s*([0-9]+)") {
                     parts.append("时延 \(ping) ms")
                 }
