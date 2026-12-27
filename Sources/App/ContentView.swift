@@ -1009,7 +1009,7 @@ struct SpeedGaugeView: View {
                         VStack(spacing: 2) {
                             Text(phase).font(.headline.bold())
                                 .foregroundColor(phase == "上传" ? .purple : Color(red: 0.05, green: 0.95, blue: 0.85))
-                            Text(current==     0    ?"0"    :String(format:"%.2f",current))
+                            Text(current==         0            ?    "0"    :    String(format:"%.2f",current))
                                 .font(.system(size: 34, weight: .bold, design: .rounded))
                                 .foregroundColor(.white)
                             Text("Mbps").font(.title3).foregroundColor(.white.opacity(0.85))
