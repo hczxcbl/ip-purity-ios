@@ -732,20 +732,35 @@ struct SpeedWebView: UIViewRepresentable {
               if (window.__autoSpeed) return;
               window.__autoSpeed = true;
               var tick = 0;
+              var testRunning = false;
               var timer = setInterval(function(){
                 tick++;
                 var popup = false;
-                var els = Array.prototype.slice.call(document.querySelectorAll('button, a, div, span, i'));
-                els.forEach(function(el){
-                  var t = (el.innerText || '').trim();
-                  if (t === '我知道了' || t === '暂不安装' || t === '以后再说' || t === '×' || t === '✕' || t === '╳') {
-                    popup = true;
-                    if (el.click) el.click();
-                  }
-                });
+                var els = [];
+                if (!testRunning) {
+                  els = Array.prototype.slice.call(document.querySelectorAll('button, a, div, span, i'));
+                  els.forEach(function(el){
+                    var t = (el.innerText || '').trim();
+                    if (t === '我知道了' || t === '暂不安装' || t === '以后再说' || t === '×' || t === '✕' || t === '╳') {
+                      popup = true;
+                      if (el.click) el.click();
+                    }
+                  });
+                }
                 var text = document.body ? document.body.innerText : '';
+                if (!testRunning) {
+                  var speedLines = text.split(String.fromCharCode(10));
+                  var hasLiveSpeed = false;
+                  for (var li = 1; li < speedLines.length; li++) {
+                    var prevLine = speedLines[li - 1].trim();
+                    if (speedLines[li].trim() === 'Mbps' && prevLine !== '' && !isNaN(Number(prevLine)) && Number(prevLine) > 0) { hasLiveSpeed = true; break; }
+                  }
+                  if (text.indexOf('使用流量') >= 0 || ((text.indexOf('正在连接测速节点') >= 0 || text.indexOf('下载 / Mbps') >= 0 || text.indexOf('下载/Mbps') >= 0) && hasLiveSpeed)) {
+                    testRunning = true;
+                  }
+                }
                 var alreadyStarted = text.indexOf('正在连接测速节点') >= 0 || text.indexOf('下载 / Mbps') >= 0 || text.indexOf('下载/Mbps') >= 0;
-                if (!alreadyStarted) {
+                if (!testRunning && !alreadyStarted) {
                   var closers = document.querySelectorAll('[class*="close"], [class*="Close"]');
                   Array.prototype.forEach.call(closers, function(el){
                     var r = el.getBoundingClientRect();
