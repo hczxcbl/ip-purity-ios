@@ -120,6 +120,7 @@ struct ContentView: View {
     @State private var showGauge = false
     @State private var gaugeSamples: [Double] = []
     @State private var gaugeUploadSamples: [Double] = []
+    @State private var gaugeFinished = false
     @State private var webSpeedResult = ""
     @State private var speedPhase = ""
     @State private var showLocalIP = false
@@ -192,8 +193,9 @@ struct ContentView: View {
             }
             if newValue.hasPrefix("国内直连结果") || newValue.hasPrefix("测速网测速失败") {
                 showWebSpeed = false
-                // 测完停留 2.5 秒看清结果，然后自动关闭测速表
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { showGauge = false }
+                // 测完停留 3 秒看清结果，然后自动关闭测速表
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { gaugeFinished = true }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { showGauge = false }
             }
         }
         .task {
@@ -361,6 +363,7 @@ struct ContentView: View {
         webSpeedResult = "国内直连测速中 · 正在连接测速网节点…"
         gaugeSamples = []
         gaugeUploadSamples = []
+        gaugeFinished = false
         showGauge = true
         showWebSpeed = true
         var waited = 0
@@ -434,6 +437,7 @@ struct ContentView: View {
             }
             if showGauge {
                 SpeedGaugeView(
+                    current: gaugeFinished ? 0 : ((Double(webValue("上传") ?? "") ?? 0) > 0 ? (Double(webValue("上传") ?? "") ?? 0) : (Double(webValue("下载") ?? "") ?? 0)),
                     download: Double(webValue("下载") ?? "") ?? 0,
                     upload: Double(webValue("上传") ?? "") ?? 0,
                     latency: Double(webValue("时延") ?? "") ?? 0,
@@ -948,6 +952,7 @@ struct PingIPWebView: UIViewRepresentable {
 
 // MARK: - 国内直连测速表（按测速网表盘样式移植，数据来自内部测速网测速）
 struct SpeedGaugeView: View {
+    let current: Double
     let download: Double
     let upload: Double
     let latency: Double
@@ -997,10 +1002,10 @@ struct SpeedGaugeView: View {
                             .fill(Color(red: 0.05, green: 0.95, blue: 0.85))
                             .frame(width: 5, height: 46)
                             .offset(y: -52)
-                            .rotationEffect(.degrees(-135 + 270 * fraction(download)))
+                            .rotationEffect(.degrees(-135 + 270 * fraction(current)))
                             .animation(.easeOut(duration: 0.4), value: download)
                         VStack(spacing: 2) {
-                            Text(String(format: "%.2f", download))
+                            Text(String(format: "%.2f", current))
                                 .font(.system(size: 34, weight: .bold, design: .rounded))
                                 .foregroundColor(.white)
                             Text("Mbps").font(.title3).foregroundColor(.white.opacity(0.85))
