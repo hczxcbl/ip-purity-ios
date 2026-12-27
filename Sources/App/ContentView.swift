@@ -726,7 +726,7 @@ struct SpeedWebView: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             startedAt = Date()
-            // 关弹窗（安装APP广告/引导提示）→ 点大圆测速按钮（class 已实测）→ 每 0.25 秒回传页面文字
+            // 关弹窗（安装APP广告/引导提示）→ 点大圆测速按钮（class 已实测）→ 每 0.1 秒回传页面文字
             let js = """
             (function(){
               if (window.__autoSpeed) return;
@@ -754,7 +754,7 @@ struct SpeedWebView: UIViewRepresentable {
                 }
                 var started = text.indexOf('正在连接测速节点') >= 0 || text.indexOf('下载 / Mbps') >= 0 || text.indexOf('下载/Mbps') >= 0;
                 // 每 2 秒点一次测速大圆，直到真正开始（最多点约 60 秒）
-                if (!started && !popup && tick % 8 === 0) {
+                if (!started && !popup && tick % 20 === 0) {
                   var targets = [];
                   var byClass = document.querySelector('.start-speed-circle') || document.querySelector('.start-circle');
                   if (byClass) targets.push(byClass);
@@ -782,7 +782,7 @@ struct SpeedWebView: UIViewRepresentable {
                   });
                 }
                 window.webkit.messageHandlers.speedResult.postMessage(text);
-              }, 250);
+              }, 100);
               setTimeout(function(){ clearInterval(timer); }, 150000);
             })();
             """
@@ -995,7 +995,7 @@ struct SpeedGaugeView: View {
                             .stroke(Color(red: 0.05, green: 0.95, blue: 0.85),
                                     style: StrokeStyle(lineWidth: 16, lineCap: .round))
                             .rotationEffect(.degrees(135))
-                            .animation(.easeOut(duration: 0.25), value: current)
+                            .animation(.easeOut(duration: 0.1), value: current)
                         ForEach(ticks, id: \.self) { tick in
                             let angle = (135 + 270 * fraction(tick)) * Double.pi / 180
                             Text("\(Int(tick))")
@@ -1008,7 +1008,7 @@ struct SpeedGaugeView: View {
                             .frame(width: 5, height: 46)
                             .offset(y: -52)
                             .rotationEffect(.degrees(-135 + 270 * fraction(current)))
-                            .animation(.easeOut(duration: 0.25), value: current)
+                            .animation(.easeOut(duration: 0.1), value: current)
                         VStack(spacing: 2) {
                             Text(phase).font(.headline.bold())
                                 .foregroundColor(phase == "上传" ? .purple : Color(red: 0.05, green: 0.95, blue: 0.85))
