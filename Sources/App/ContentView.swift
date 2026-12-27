@@ -417,7 +417,7 @@ struct ContentView: View {
                     Text(line).font(.subheadline).foregroundColor(.white.opacity(0.9))
                 }
             }
-            if !webSpeedResult.isEmpty {
+            if !webSpeedResult.isEmpty && !showGauge {
                 Text(webSpeedResult)
                     .font(.subheadline).foregroundColor(.cyan)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -956,14 +956,12 @@ struct SpeedGaugeView: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 10) {
                     HStack {
                         Text("国内直连测速").font(.headline).foregroundColor(.white)
                         Spacer()
                         Button("关闭") { onClose() }.foregroundColor(.cyan)
                     }
-                    Text(status).font(.subheadline).foregroundColor(.cyan)
-                        .frame(maxWidth: .infinity, alignment: .leading)
 
                     ZStack {
                         Circle()
@@ -981,7 +979,7 @@ struct SpeedGaugeView: View {
                             Text("\(Int(tick))")
                                 .font(.subheadline)
                                 .foregroundColor(tick <= download ? Color(red: 0.05, green: 0.95, blue: 0.85) : .white.opacity(0.85))
-                                .offset(x: cos(angle) * 88, y: sin(angle) * 88)
+                                .offset(x: cos(angle) * 80, y: sin(angle) * 80)
                         }
                         Rectangle()
                             .fill(Color(red: 0.05, green: 0.95, blue: 0.85))
@@ -997,31 +995,31 @@ struct SpeedGaugeView: View {
                         }
                         .offset(y: 34)
                     }
-                    .frame(width: 224, height: 224)
+                    .frame(width: 204, height: 204)
 
                     VStack(alignment: .leading, spacing: 14) {
                         HStack {
-                            Text("下载 / Mbps").foregroundColor(.white.opacity(0.6))
+                            Text("下载 / Mbps").font(.footnote).foregroundColor(.white.opacity(0.6))
                             Spacer()
                             Text(String(format: "%.2f", download)).foregroundColor(Color(red: 0.05, green: 0.95, blue: 0.85))
-                                .font(.title3.bold())
+                                .font(.headline.bold())
                         }
                         curve
                         HStack {
-                            Text("上传 / Mbps").foregroundColor(.white.opacity(0.6))
+                            Text("上传 / Mbps").font(.footnote).foregroundColor(.white.opacity(0.6))
                             Spacer()
                             Text(upload > 0 ? String(format: "%.2f", upload) : "-")
-                                .foregroundColor(.white).font(.title3.bold())
+                                .foregroundColor(.white).font(.headline.bold())
                         }
                         HStack {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("时延 / ms").foregroundColor(.white.opacity(0.6))
-                                Text(latency > 0 ? "\(Int(latency))" : "-").foregroundColor(.white).font(.title3.bold())
+                                Text("时延 / ms").font(.footnote).foregroundColor(.white.opacity(0.6))
+                                Text(latency > 0 ? "\(Int(latency))" : "-").foregroundColor(.white).font(.headline.bold())
                             }
                             Spacer()
                             VStack(alignment: .trailing, spacing: 4) {
-                                Text("抖动 / ms").foregroundColor(.white.opacity(0.6))
-                                Text(jitter > 0 ? String(format: "%.2f", jitter) : "-").foregroundColor(.white).font(.title3.bold())
+                                Text("抖动 / ms").font(.footnote).foregroundColor(.white.opacity(0.6))
+                                Text(jitter > 0 ? String(format: "%.2f", jitter) : "-").foregroundColor(.white).font(.headline.bold())
                             }
                         }
                         HStack(alignment: .top) {
@@ -1037,7 +1035,7 @@ struct SpeedGaugeView: View {
                         }
                     }
                 }
-        .frame(maxWidth: .infinity, minHeight: 452, maxHeight: 452)
+        .frame(maxWidth: .infinity)
         .padding(10)
         .background(Color(red: 0.02, green: 0.03, blue: 0.09))
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
