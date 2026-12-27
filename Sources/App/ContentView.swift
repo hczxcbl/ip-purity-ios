@@ -954,7 +954,7 @@ struct SpeedGaugeView: View {
     }
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 8) {
                     HStack {
                         Text("国内直连测速").font(.headline).foregroundColor(.white)
                         Spacer()
@@ -979,23 +979,23 @@ struct SpeedGaugeView: View {
                             Text("\(Int(tick))")
                                 .font(.subheadline)
                                 .foregroundColor(tick <= download ? Color(red: 0.05, green: 0.95, blue: 0.85) : .white.opacity(0.85))
-                                .offset(x: cos(angle) * 100, y: sin(angle) * 100)
+                                .offset(x: cos(angle) * 74, y: sin(angle) * 74)
                         }
                         Rectangle()
                             .fill(Color(red: 0.05, green: 0.95, blue: 0.85))
-                            .frame(width: 5, height: 52)
-                            .offset(y: -60)
+                            .frame(width: 4, height: 38)
+                            .offset(y: -44)
                             .rotationEffect(.degrees(-135 + 270 * fraction(download)))
                             .animation(.easeOut(duration: 0.4), value: download)
                         VStack(spacing: 2) {
                             Text(String(format: "%.2f", download))
-                                .font(.system(size: 36, weight: .bold, design: .rounded))
+                                .font(.system(size: 28, weight: .bold, design: .rounded))
                                 .foregroundColor(.white)
                             Text("Mbps").font(.title3).foregroundColor(.white.opacity(0.85))
                         }
                         .offset(y: 34)
                     }
-                    .frame(width: 256, height: 256)
+                    .frame(width: 190, height: 190)
 
                     VStack(alignment: .leading, spacing: 14) {
                         HStack {
@@ -1035,7 +1035,7 @@ struct SpeedGaugeView: View {
                         }
                     }
                 }
-        .padding(14)
+        .padding(10)
         .background(Color(red: 0.02, green: 0.03, blue: 0.09))
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
@@ -1054,7 +1054,7 @@ struct SpeedGaugeView: View {
             }
             .stroke(Color(red: 0.05, green: 0.95, blue: 0.85), lineWidth: 2)
         }
-        .frame(height: 64)
+        .frame(height: 36)
         .background(Color.white.opacity(0.04))
         .clipShape(RoundedRectangle(cornerRadius: 10))
     }
