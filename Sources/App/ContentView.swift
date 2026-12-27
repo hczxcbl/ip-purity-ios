@@ -435,6 +435,7 @@ struct ContentView: View {
                     samples: gaugeSamples,
                     onClose: { showGauge = false })
             }
+            if !showGauge {
             HStack(spacing: 12) {
                 metric("下载", exitText(speed?.downloadMbps, "download"), "Mbps", "arrow.down.circle.fill", .cyan, webValue("下载"))
                 metric("上传", exitText(speed?.uploadMbps, "upload"), "Mbps", "arrow.up.circle.fill", .purple, webValue("上传"))
@@ -442,6 +443,7 @@ struct ContentView: View {
             HStack(spacing: 12) {
                 metric("延迟", exitText(speed?.latencyMs, "latency"), "ms", "timer", .green, webValue("时延"))
                 metric("抖动", exitText(speed?.jitterMs, "jitter"), "ms", "waveform.path", .orange, webValue("抖动"))
+            }
             }
             Text("白色为出口 IP 测速，青色为国内直连测速（测速网）")
                 .font(.caption2).foregroundColor(.white.opacity(0.4))
@@ -954,7 +956,7 @@ struct SpeedGaugeView: View {
     }
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 12) {
                     HStack {
                         Text("国内直连测速").font(.headline).foregroundColor(.white)
                         Spacer()
@@ -979,23 +981,23 @@ struct SpeedGaugeView: View {
                             Text("\(Int(tick))")
                                 .font(.subheadline)
                                 .foregroundColor(tick <= download ? Color(red: 0.05, green: 0.95, blue: 0.85) : .white.opacity(0.85))
-                                .offset(x: cos(angle) * 74, y: sin(angle) * 74)
+                                .offset(x: cos(angle) * 88, y: sin(angle) * 88)
                         }
                         Rectangle()
                             .fill(Color(red: 0.05, green: 0.95, blue: 0.85))
-                            .frame(width: 4, height: 38)
-                            .offset(y: -44)
+                            .frame(width: 5, height: 46)
+                            .offset(y: -52)
                             .rotationEffect(.degrees(-135 + 270 * fraction(download)))
                             .animation(.easeOut(duration: 0.4), value: download)
                         VStack(spacing: 2) {
                             Text(String(format: "%.2f", download))
-                                .font(.system(size: 28, weight: .bold, design: .rounded))
+                                .font(.system(size: 34, weight: .bold, design: .rounded))
                                 .foregroundColor(.white)
                             Text("Mbps").font(.title3).foregroundColor(.white.opacity(0.85))
                         }
                         .offset(y: 34)
                     }
-                    .frame(width: 190, height: 190)
+                    .frame(width: 224, height: 224)
 
                     VStack(alignment: .leading, spacing: 14) {
                         HStack {
@@ -1035,6 +1037,7 @@ struct SpeedGaugeView: View {
                         }
                     }
                 }
+        .frame(maxWidth: .infinity, minHeight: 452, maxHeight: 452)
         .padding(10)
         .background(Color(red: 0.02, green: 0.03, blue: 0.09))
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -1054,7 +1057,7 @@ struct SpeedGaugeView: View {
             }
             .stroke(Color(red: 0.05, green: 0.95, blue: 0.85), lineWidth: 2)
         }
-        .frame(height: 36)
+        .frame(height: 48)
         .background(Color.white.opacity(0.04))
         .clipShape(RoundedRectangle(cornerRadius: 10))
     }
