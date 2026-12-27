@@ -624,7 +624,7 @@ struct ContentView: View {
             .clipShape(Capsule())
     }
 
-    // pingip.cn 行：风险值用圆环显示，绿色部分=可用程度，红色部分=风险
+    // pingip.cn 行：风险换算成纯净度（100-风险），圆环显示，绿色部分=可用程度，红色部分=风险
     private var pingIPRow: some View {
         HStack(spacing: 12) {
             Text("pingip.cn").foregroundColor(.white.opacity(0.55))
@@ -642,8 +642,8 @@ struct ContentView: View {
                             .stroke(Color.green, style: StrokeStyle(lineWidth: 6, lineCap: .round))
                             .rotationEffect(.degrees(-90))
                         VStack(spacing: 0) {
-                            Text("\(risk)%").font(.system(size: 15, weight: .bold)).foregroundColor(.white)
-                            Text("风险").font(.system(size: 9)).foregroundColor(.white.opacity(0.55))
+                            Text("\(100 - risk)%").font(.system(size: 15, weight: .bold)).foregroundColor(.white)
+                            Text("纯净度").font(.system(size: 9)).foregroundColor(.white.opacity(0.55))
                         }
                     }
                     .frame(width: 52, height: 52)
