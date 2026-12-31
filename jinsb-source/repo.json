@@ -1,0 +1,17 @@
+{
+ "name": "min 的插件源",
+ "description": "给 min 定制的 jinsb 插件。",
+ "packages": [
+  {
+   "id": "com.min.islandnet",
+   "name": "灵动岛网速",
+   "version": "1.0",
+   "author": "min",
+   "description": "把 NetHUD 的实时网速移到灵动岛最底部显示，白色小字。需要同时打开内置插件 NetHUD。",
+   "section": "网速",
+   "only": "bar",
+   "file": "packages/com.min.islandnet-1.0.json",
+   "sha256": "62c5c934e52525c688f56546c58d69a6023dde5f463e01fd275afa8b4ada681a"
+  }
+ ]
+}

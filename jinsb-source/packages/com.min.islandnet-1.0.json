@@ -1,0 +1,34 @@
+{
+ "id": "com.min.islandnet",
+ "name": "灵动岛网速",
+ "version": "1.0",
+ "author": "min",
+ "description": "把 NetHUD 的实时网速移到灵动岛最底部显示，白色小字。需要同时打开内置插件 NetHUD。",
+ "section": "网速",
+ "only": "bar",
+ "prefs": [
+  {
+   "default": 36,
+   "key": "yOffset",
+   "kind": "slider",
+   "max": 80,
+   "min": 0,
+   "step": 1,
+   "title": "距屏幕顶部距离"
+  },
+  {
+   "default": 9,
+   "key": "fontSize",
+   "kind": "slider",
+   "max": 14,
+   "min": 6,
+   "step": 1,
+   "title": "字号"
+  },
+  {
+   "kind": "note",
+   "title": "默认 36 正好贴在灵动岛底部。数字越大越靠下，调到 49 左右就到了灵动岛下方。需要同时打开 NetHUD。"
+  }
+ ],
+ "script": "// 灵动岛网速 - 把内置 NetHUD 的实时网速一行，复制到灵动岛最底部显示（白色小字），\n// 同时隐藏 NetHUD 原来贴在屏幕最顶部的那一行。关掉本插件会把原行恢复。\n// 前提：内置插件 NetHUD 必须开着，本插件只负责搬位置，不自己测网速。\n\nlet on = true;\nlet original = null;   // NetHUD 原来的那行 UILabel\nlet label = null;      // 我们在灵动岛底部新建的一行\nlet lastFont = 0;\n\nfunction isSpeedText(t) {\n  return typeof t === \"string\" && t.indexOf(\"↑\") >= 0 && t.indexOf(\"↓\") >= 0 && t.indexOf(\"/s\") >= 0;\n}\n\nfunction originalAlive() {\n  if (!original) return false;\n  try { return isSpeedText(String(original.text())); } catch (e) { return false; }\n}\n\nfunction findOriginal() {\n  for (const v of views(\"UILabel\")) {\n    try {\n      const f = v.frame();\n      // NetHUD 原行贴在屏幕最顶部（y 很小）、宽度不大；我们自己的行在 y=36 附近，不会误认。\n      if (f && f[1] < 20 && f[2] > 30 && f[2] < 240 && isSpeedText(String(v.text()))) return v;\n    } catch (e) {}\n  }\n  return null;\n}\n\nfunction ensureLabel(host) {\n  if (label) {\n    try { if (label.superview()) return true; } catch (e) { label = null; }\n  }\n  const UILabel = cls(\"UILabel\");\n  if (!UILabel || !host) return false;\n  label = UILabel.alloc().initWithFrame_([0, 36, 200, 14]);\n  label.setTextAlignment_(1);                 // 居中\n  label.setNumberOfLines_(1);\n  label.setUserInteractionEnabled_(false);\n  label.setBackgroundColor_(cls(\"UIColor\").clearColor());\n  host.addSubview_(label);\n  whenGone(label, \"setHidden:\", 1);           // jinsb 退出时这行自动隐藏，不留残影\n  lastFont = 0;\n  return true;\n}\n\nfunction apply() {\n  if (!on) {\n    try { if (label) label.setHidden_(true); } catch (e) {}\n    try { if (original) original.setHidden_(false); } catch (e) {}\n    return;\n  }\n  if (!originalAlive()) original = findOriginal();\n  if (!original) return;                      // NetHUD 还没注入/没开，下个周期再找\n  let host = null, text = \"\";\n  try { host = original.superview(); text = String(original.text()); } catch (e) { original = null; return; }\n  if (!host || !ensureLabel(host)) return;\n\n  const size = Number(pref(\"fontSize\")) || 9;\n  const y = Number(pref(\"yOffset\"));\n  const hostW = host.bounds()[2] || device.width;\n  const w = 200, h = size + 5;\n  label.setFrame_([(hostW - w) / 2, isNaN(y) ? 36 : y, w, h]);\n  if (size !== lastFont) {\n    label.setFont_(cls(\"UIFont\").systemFontOfSize_(size));\n    label.setTextColor_(cls(\"UIColor\").whiteColor());   // 灵动岛是黑底，固定白字才看得清\n    lastFont = size;\n  }\n  try { if (String(label.text()) !== text) label.setText_(text); } catch (e) { label.setText_(text); }\n  label.setHidden_(false);\n  try { original.setHidden_(true); } catch (e) {}\n}\n\napply();\nevery(0.5, apply);\nonPrefs(apply);\nonSwitch(state => { on = state; apply(); log(\"灵动岛网速\", on ? \"on\" : \"off\"); });\nlog(\"灵动岛网速 started, device\", device.model, device.width + \"x\" + device.height);\n"
+}
