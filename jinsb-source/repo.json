@@ -5,13 +5,13 @@
   {
    "id": "com.min.islandnet",
    "name": "灵动岛网速",
-   "version": "1.0",
+   "version": "1.1",
    "author": "min",
    "description": "把 NetHUD 的实时网速移到灵动岛最底部显示，白色小字。需要同时打开内置插件 NetHUD。",
    "section": "网速",
    "only": "bar",
-   "file": "packages/com.min.islandnet-1.0.json",
-   "sha256": "62c5c934e52525c688f56546c58d69a6023dde5f463e01fd275afa8b4ada681a"
+   "file": "packages/com.min.islandnet-1.1.json",
+   "sha256": "3bf8e336ea545c6901f25397046ec064fa6aae4a75d0018ae573809f413323f2"
   }
  ]
 }
